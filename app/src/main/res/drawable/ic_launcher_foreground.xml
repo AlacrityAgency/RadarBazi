@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Outer radar ring -->
+    <path
+        android:pathData="M54,24 A30,30 0 1,0 54,84 A30,30 0 1,0 54,24 Z"
+        android:strokeWidth="2.8"
+        android:strokeColor="#3B82F6"
+        android:strokeAlpha="0.55" />
+    <!-- Inner radar ring -->
+    <path
+        android:pathData="M54,34 A20,20 0 1,0 54,74 A20,20 0 1,0 54,34 Z"
+        android:strokeWidth="2.4"
+        android:strokeColor="#22C59E"
+        android:strokeAlpha="0.85" />
+    <!-- Live telemetry pulse line -->
+    <path
+        android:pathData="M29,55 L42,55 L48,40 L56,67 L63,48 L68,55 L79,55"
+        android:strokeWidth="4.2"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <!-- Active target dot -->
+    <path
+        android:fillColor="#22C59E"
+        android:pathData="M71,36 A4.5,4.5 0 1,0 71,45 A4.5,4.5 0 1,0 71,36 Z" />
+</vector>

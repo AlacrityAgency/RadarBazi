@@ -1,0 +1,1000 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 1,
+    "identityHash": "c30df25fbfe5a5b740aba7747f8937bd",
+    "entities": [
+      {
+        "tableName": "matches",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`match_id` TEXT NOT NULL, `canonical_match_key` TEXT NOT NULL, `session_id` TEXT NOT NULL, `package_name` TEXT NOT NULL, `title` TEXT NOT NULL, `home_team_name` TEXT NOT NULL, `away_team_name` TEXT NOT NULL, `status` TEXT NOT NULL, `current_quarter` TEXT NOT NULL, `home_score` INTEGER, `away_score` INTEGER, `source_reported_date` TEXT, `source_reported_clock` TEXT, `started_wall_ms` INTEGER NOT NULL, `started_wall_iso` TEXT NOT NULL, `started_mono_ns` INTEGER NOT NULL, `last_observed_wall_ms` INTEGER NOT NULL, `last_observed_wall_iso` TEXT NOT NULL, `last_observed_mono_ns` INTEGER NOT NULL, `ended_wall_ms` INTEGER, `ended_wall_iso` TEXT, `ended_mono_ns` INTEGER, PRIMARY KEY(`match_id`))",
+        "fields": [
+          {
+            "fieldPath": "matchId",
+            "columnName": "match_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "canonicalMatchKey",
+            "columnName": "canonical_match_key",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sessionId",
+            "columnName": "session_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "packageName",
+            "columnName": "package_name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "title",
+            "columnName": "title",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "homeTeamName",
+            "columnName": "home_team_name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "awayTeamName",
+            "columnName": "away_team_name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "status",
+            "columnName": "status",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "currentQuarter",
+            "columnName": "current_quarter",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "homeScore",
+            "columnName": "home_score",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "awayScore",
+            "columnName": "away_score",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "sourceReportedDate",
+            "columnName": "source_reported_date",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "sourceReportedClock",
+            "columnName": "source_reported_clock",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "startedWallMs",
+            "columnName": "started_wall_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "startedWallIso",
+            "columnName": "started_wall_iso",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "startedMonoNs",
+            "columnName": "started_mono_ns",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastObservedWallMs",
+            "columnName": "last_observed_wall_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastObservedWallIso",
+            "columnName": "last_observed_wall_iso",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastObservedMonoNs",
+            "columnName": "last_observed_mono_ns",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "endedWallMs",
+            "columnName": "ended_wall_ms",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "endedWallIso",
+            "columnName": "ended_wall_iso",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "endedMonoNs",
+            "columnName": "ended_mono_ns",
+            "affinity": "INTEGER"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "match_id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_matches_canonical_match_key",
+            "unique": true,
+            "columnNames": [
+              "canonical_match_key"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_matches_canonical_match_key` ON `${TABLE_NAME}` (`canonical_match_key`)"
+          },
+          {
+            "name": "index_matches_session_id",
+            "unique": false,
+            "columnNames": [
+              "session_id"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_matches_session_id` ON `${TABLE_NAME}` (`session_id`)"
+          },
+          {
+            "name": "index_matches_status",
+            "unique": false,
+            "columnNames": [
+              "status"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_matches_status` ON `${TABLE_NAME}` (`status`)"
+          },
+          {
+            "name": "index_matches_last_observed_wall_ms",
+            "unique": false,
+            "columnNames": [
+              "last_observed_wall_ms"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_matches_last_observed_wall_ms` ON `${TABLE_NAME}` (`last_observed_wall_ms`)"
+          }
+        ]
+      },
+      {
+        "tableName": "match_quarters",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `match_id` TEXT NOT NULL, `quarter` TEXT NOT NULL, `home_quarter_score` INTEGER, `away_quarter_score` INTEGER, `started_wall_ms` INTEGER NOT NULL, `started_wall_iso` TEXT NOT NULL, `started_mono_ns` INTEGER NOT NULL, `last_observed_wall_ms` INTEGER NOT NULL, `last_observed_wall_iso` TEXT NOT NULL, `last_observed_mono_ns` INTEGER NOT NULL, `ended_wall_ms` INTEGER, `ended_wall_iso` TEXT, `ended_mono_ns` INTEGER, PRIMARY KEY(`id`), FOREIGN KEY(`match_id`) REFERENCES `matches`(`match_id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "matchId",
+            "columnName": "match_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "quarter",
+            "columnName": "quarter",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "homeQuarterScore",
+            "columnName": "home_quarter_score",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "awayQuarterScore",
+            "columnName": "away_quarter_score",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "startedWallMs",
+            "columnName": "started_wall_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "startedWallIso",
+            "columnName": "started_wall_iso",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "startedMonoNs",
+            "columnName": "started_mono_ns",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastObservedWallMs",
+            "columnName": "last_observed_wall_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastObservedWallIso",
+            "columnName": "last_observed_wall_iso",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastObservedMonoNs",
+            "columnName": "last_observed_mono_ns",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "endedWallMs",
+            "columnName": "ended_wall_ms",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "endedWallIso",
+            "columnName": "ended_wall_iso",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "endedMonoNs",
+            "columnName": "ended_mono_ns",
+            "affinity": "INTEGER"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_match_quarters_match_id_quarter",
+            "unique": true,
+            "columnNames": [
+              "match_id",
+              "quarter"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_match_quarters_match_id_quarter` ON `${TABLE_NAME}` (`match_id`, `quarter`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "matches",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "match_id"
+            ],
+            "referencedColumns": [
+              "match_id"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "scoring_events",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`event_id` TEXT NOT NULL, `match_id` TEXT NOT NULL, `session_id` TEXT NOT NULL, `quarter` TEXT NOT NULL, `scoring_team_name` TEXT NOT NULL, `team_side` TEXT NOT NULL, `match_minute` INTEGER, `match_second` INTEGER, `points_scored` INTEGER, `home_score_after` INTEGER, `away_score_after` INTEGER, `sequence_index` INTEGER NOT NULL, `observed_wall_ms` INTEGER NOT NULL, `observed_wall_iso` TEXT NOT NULL, `observed_mono_ns` INTEGER NOT NULL, `source_reported_time` TEXT, `raw_source_text` TEXT NOT NULL, PRIMARY KEY(`event_id`), FOREIGN KEY(`match_id`) REFERENCES `matches`(`match_id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "fields": [
+          {
+            "fieldPath": "eventId",
+            "columnName": "event_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "matchId",
+            "columnName": "match_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sessionId",
+            "columnName": "session_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "quarter",
+            "columnName": "quarter",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "scoringTeamName",
+            "columnName": "scoring_team_name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "teamSide",
+            "columnName": "team_side",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "matchMinute",
+            "columnName": "match_minute",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "matchSecond",
+            "columnName": "match_second",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "pointsScored",
+            "columnName": "points_scored",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "homeScoreAfter",
+            "columnName": "home_score_after",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "awayScoreAfter",
+            "columnName": "away_score_after",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "sequenceIndex",
+            "columnName": "sequence_index",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "observedWallMs",
+            "columnName": "observed_wall_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "observedWallIso",
+            "columnName": "observed_wall_iso",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "observedMonoNs",
+            "columnName": "observed_mono_ns",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sourceReportedTime",
+            "columnName": "source_reported_time",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "rawSourceText",
+            "columnName": "raw_source_text",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "event_id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_scoring_events_match_id_quarter_sequence_index",
+            "unique": false,
+            "columnNames": [
+              "match_id",
+              "quarter",
+              "sequence_index"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_scoring_events_match_id_quarter_sequence_index` ON `${TABLE_NAME}` (`match_id`, `quarter`, `sequence_index`)"
+          },
+          {
+            "name": "index_scoring_events_session_id",
+            "unique": false,
+            "columnNames": [
+              "session_id"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_scoring_events_session_id` ON `${TABLE_NAME}` (`session_id`)"
+          },
+          {
+            "name": "index_scoring_events_observed_mono_ns",
+            "unique": false,
+            "columnNames": [
+              "observed_mono_ns"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_scoring_events_observed_mono_ns` ON `${TABLE_NAME}` (`observed_mono_ns`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "matches",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "match_id"
+            ],
+            "referencedColumns": [
+              "match_id"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "odds_history",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`odds_id` TEXT NOT NULL, `match_id` TEXT NOT NULL, `session_id` TEXT NOT NULL, `quarter` TEXT NOT NULL, `market_name` TEXT NOT NULL, `selection_name` TEXT NOT NULL, `odds_value_raw` TEXT NOT NULL, `odds_value_numeric` REAL, `previous_odds_raw` TEXT, `previous_odds_numeric` REAL, `new_odds_raw` TEXT NOT NULL, `new_odds_numeric` REAL, `sequence_index` INTEGER NOT NULL, `observed_wall_ms` INTEGER NOT NULL, `observed_wall_iso` TEXT NOT NULL, `observed_mono_ns` INTEGER NOT NULL, `source_reported_time` TEXT, PRIMARY KEY(`odds_id`), FOREIGN KEY(`match_id`) REFERENCES `matches`(`match_id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "fields": [
+          {
+            "fieldPath": "oddsId",
+            "columnName": "odds_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "matchId",
+            "columnName": "match_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sessionId",
+            "columnName": "session_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "quarter",
+            "columnName": "quarter",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "marketName",
+            "columnName": "market_name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "selectionName",
+            "columnName": "selection_name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "oddsValueRaw",
+            "columnName": "odds_value_raw",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "oddsValueNumeric",
+            "columnName": "odds_value_numeric",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "previousOddsRaw",
+            "columnName": "previous_odds_raw",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "previousOddsNumeric",
+            "columnName": "previous_odds_numeric",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "newOddsRaw",
+            "columnName": "new_odds_raw",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "newOddsNumeric",
+            "columnName": "new_odds_numeric",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "sequenceIndex",
+            "columnName": "sequence_index",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "observedWallMs",
+            "columnName": "observed_wall_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "observedWallIso",
+            "columnName": "observed_wall_iso",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "observedMonoNs",
+            "columnName": "observed_mono_ns",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sourceReportedTime",
+            "columnName": "source_reported_time",
+            "affinity": "TEXT"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "odds_id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_odds_history_match_id_quarter_market_name_selection_name_sequence_index",
+            "unique": false,
+            "columnNames": [
+              "match_id",
+              "quarter",
+              "market_name",
+              "selection_name",
+              "sequence_index"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_odds_history_match_id_quarter_market_name_selection_name_sequence_index` ON `${TABLE_NAME}` (`match_id`, `quarter`, `market_name`, `selection_name`, `sequence_index`)"
+          },
+          {
+            "name": "index_odds_history_session_id",
+            "unique": false,
+            "columnNames": [
+              "session_id"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_odds_history_session_id` ON `${TABLE_NAME}` (`session_id`)"
+          },
+          {
+            "name": "index_odds_history_observed_mono_ns",
+            "unique": false,
+            "columnNames": [
+              "observed_mono_ns"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_odds_history_observed_mono_ns` ON `${TABLE_NAME}` (`observed_mono_ns`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "matches",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "match_id"
+            ],
+            "referencedColumns": [
+              "match_id"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "observations",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`observation_id` TEXT NOT NULL, `session_id` TEXT NOT NULL, `match_id` TEXT, `quarter` TEXT NOT NULL, `source_method` TEXT NOT NULL, `package_name` TEXT NOT NULL, `raw_text` TEXT NOT NULL, `labeled_pairs` TEXT NOT NULL, `observed_wall_ms` INTEGER NOT NULL, `observed_wall_iso` TEXT NOT NULL, `observed_mono_ns` INTEGER NOT NULL, `source_reported_time` TEXT, PRIMARY KEY(`observation_id`))",
+        "fields": [
+          {
+            "fieldPath": "observationId",
+            "columnName": "observation_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sessionId",
+            "columnName": "session_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "matchId",
+            "columnName": "match_id",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "quarter",
+            "columnName": "quarter",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sourceMethod",
+            "columnName": "source_method",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "packageName",
+            "columnName": "package_name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "rawText",
+            "columnName": "raw_text",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "labeledPairs",
+            "columnName": "labeled_pairs",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "observedWallMs",
+            "columnName": "observed_wall_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "observedWallIso",
+            "columnName": "observed_wall_iso",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "observedMonoNs",
+            "columnName": "observed_mono_ns",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sourceReportedTime",
+            "columnName": "source_reported_time",
+            "affinity": "TEXT"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "observation_id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_observations_session_id",
+            "unique": false,
+            "columnNames": [
+              "session_id"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_observations_session_id` ON `${TABLE_NAME}` (`session_id`)"
+          },
+          {
+            "name": "index_observations_match_id",
+            "unique": false,
+            "columnNames": [
+              "match_id"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_observations_match_id` ON `${TABLE_NAME}` (`match_id`)"
+          },
+          {
+            "name": "index_observations_observed_mono_ns",
+            "unique": false,
+            "columnNames": [
+              "observed_mono_ns"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_observations_observed_mono_ns` ON `${TABLE_NAME}` (`observed_mono_ns`)"
+          }
+        ]
+      },
+      {
+        "tableName": "monitoring_sessions",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`session_id` TEXT NOT NULL, `retention_mode` TEXT NOT NULL, `target_packages` TEXT NOT NULL, `status` TEXT NOT NULL, `started_wall_ms` INTEGER NOT NULL, `started_wall_iso` TEXT NOT NULL, `started_mono_ns` INTEGER NOT NULL, `ended_wall_ms` INTEGER, `ended_wall_iso` TEXT, `ended_mono_ns` INTEGER, `observed_screen_count` INTEGER NOT NULL, PRIMARY KEY(`session_id`))",
+        "fields": [
+          {
+            "fieldPath": "sessionId",
+            "columnName": "session_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "retentionMode",
+            "columnName": "retention_mode",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "targetPackages",
+            "columnName": "target_packages",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "status",
+            "columnName": "status",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "startedWallMs",
+            "columnName": "started_wall_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "startedWallIso",
+            "columnName": "started_wall_iso",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "startedMonoNs",
+            "columnName": "started_mono_ns",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "endedWallMs",
+            "columnName": "ended_wall_ms",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "endedWallIso",
+            "columnName": "ended_wall_iso",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "endedMonoNs",
+            "columnName": "ended_mono_ns",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "observedScreenCount",
+            "columnName": "observed_screen_count",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "session_id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_monitoring_sessions_started_wall_ms",
+            "unique": false,
+            "columnNames": [
+              "started_wall_ms"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_monitoring_sessions_started_wall_ms` ON `${TABLE_NAME}` (`started_wall_ms`)"
+          },
+          {
+            "name": "index_monitoring_sessions_status",
+            "unique": false,
+            "columnNames": [
+              "status"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_monitoring_sessions_status` ON `${TABLE_NAME}` (`status`)"
+          }
+        ]
+      },
+      {
+        "tableName": "chat_messages",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`message_id` TEXT NOT NULL, `session_id` TEXT, `scope_match_ids` TEXT NOT NULL, `role` TEXT NOT NULL, `content` TEXT NOT NULL, `provider_used` TEXT, `batch_count` INTEGER NOT NULL, `created_wall_ms` INTEGER NOT NULL, `created_wall_iso` TEXT NOT NULL, `created_mono_ns` INTEGER NOT NULL, PRIMARY KEY(`message_id`))",
+        "fields": [
+          {
+            "fieldPath": "messageId",
+            "columnName": "message_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sessionId",
+            "columnName": "session_id",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "scopeMatchIds",
+            "columnName": "scope_match_ids",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "role",
+            "columnName": "role",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "content",
+            "columnName": "content",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "providerUsed",
+            "columnName": "provider_used",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "batchCount",
+            "columnName": "batch_count",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "createdWallMs",
+            "columnName": "created_wall_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "createdWallIso",
+            "columnName": "created_wall_iso",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "createdMonoNs",
+            "columnName": "created_mono_ns",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "message_id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_chat_messages_created_mono_ns",
+            "unique": false,
+            "columnNames": [
+              "created_mono_ns"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_chat_messages_created_mono_ns` ON `${TABLE_NAME}` (`created_mono_ns`)"
+          }
+        ]
+      },
+      {
+        "tableName": "ai_provider_configs",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `provider_type` TEXT NOT NULL, `display_name` TEXT NOT NULL, `base_url` TEXT NOT NULL, `model_id` TEXT NOT NULL, `endpoint_path` TEXT NOT NULL, `auth_header_name` TEXT NOT NULL, `auth_scheme` TEXT NOT NULL, `custom_headers` TEXT NOT NULL, `temperature` REAL NOT NULL, `max_tokens` INTEGER NOT NULL, `timeout_seconds` INTEGER NOT NULL, `is_enabled` INTEGER NOT NULL, `is_default` INTEGER NOT NULL, `api_key_alias` TEXT NOT NULL, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "providerType",
+            "columnName": "provider_type",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "displayName",
+            "columnName": "display_name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "baseUrl",
+            "columnName": "base_url",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "modelId",
+            "columnName": "model_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "endpointPath",
+            "columnName": "endpoint_path",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "authHeaderName",
+            "columnName": "auth_header_name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "authScheme",
+            "columnName": "auth_scheme",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "customHeaders",
+            "columnName": "custom_headers",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "temperature",
+            "columnName": "temperature",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "maxTokens",
+            "columnName": "max_tokens",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "timeoutSeconds",
+            "columnName": "timeout_seconds",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isEnabled",
+            "columnName": "is_enabled",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isDefault",
+            "columnName": "is_default",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "apiKeyAlias",
+            "columnName": "api_key_alias",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        }
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'c30df25fbfe5a5b740aba7747f8937bd')"
+    ]
+  }
+}

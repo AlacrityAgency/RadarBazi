@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">رادار بازی</string>
+    <string name="nav_home">خانه</string>
+    <string name="nav_matches">مسابقات</string>
+    <string name="nav_chatbot">چت‌بات</string>
+    <string name="nav_ai_providers">مدل‌های AI</string>
+    <string name="nav_settings">تنظیمات</string>
+    <string name="status_unknown">نامشخص</string>
+    <string name="live_mode_warning_title">هشدار حالت زنده (فقط RAM)</string>
+    <string name="live_mode_warning_body">در حالت زنده هیچ داده‌ای روی حافظه دائمی (دیسک) ذخیره نمی‌شود. در صورت بسته شدن برنامه توسط سیستم‌عامل یا ریبوت دستگاه، تمام داده‌های این نشست از بین می‌رود.</string>
+</resources>

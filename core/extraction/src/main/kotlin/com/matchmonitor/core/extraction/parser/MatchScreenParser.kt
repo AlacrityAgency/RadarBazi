@@ -1,0 +1,900 @@
+package com.matchmonitor.core.extraction.parser
+
+import com.matchmonitor.core.extraction.model.ScreenSnapshot
+import com.matchmonitor.core.model.LabeledPair
+import com.matchmonitor.core.model.MatchStatus
+import com.matchmonitor.core.model.ParserRuleConfig
+import com.matchmonitor.core.model.PersianTextNormalizer
+import com.matchmonitor.core.model.QuarterSegment
+import com.matchmonitor.core.model.TeamSide
+import javax.inject.Inject
+import javax.inject.Singleton
+
+data class ParsedOddsEntry(
+    val marketName: String,
+    val selectionName: String,
+    val oddsValueRaw: String,
+    val oddsValueNumeric: Double?,
+    val quarter: QuarterSegment? = null
+)
+
+data class ParsedScoringLine(
+    val quarter: QuarterSegment,
+    val teamName: String,
+    val teamSide: TeamSide,
+    val pointsScored: Int?,
+    val matchMinute: Int?,
+    val matchSecond: Int?,
+    val homeScoreAfter: Int?,
+    val awayScoreAfter: Int?,
+    val sourceReportedTime: String?,
+    val rawSourceText: String
+)
+
+data class ParsedScreenResult(
+    val packageName: String,
+    val homeTeamName: String?,
+    val awayTeamName: String?,
+    val title: String?,
+    val sourceMatchId: String?,
+    val homeScore: Int?,
+    val awayScore: Int?,
+    val quarter: QuarterSegment,
+    val activeMarketQuarter: QuarterSegment? = null,
+    val status: MatchStatus,
+    val sourceReportedDate: String?,
+    val sourceReportedClock: String?,
+    val matchMinute: Int?,
+    val matchSecond: Int?,
+    val explicitQuarterScores: Map<QuarterSegment, Pair<Int, Int>>,
+    val explicitScoringLines: List<ParsedScoringLine>,
+    val oddsEntries: List<ParsedOddsEntry>,
+    val labeledPairs: List<LabeledPair>,
+    val extractedNumbers: ExtractedNumbers,
+    val rawText: String
+) {
+    val hasIdentifiableTeams: Boolean
+        get() = !homeTeamName.isNullOrBlank() && !awayTeamName.isNullOrBlank()
+}
+
+@Singleton
+class MatchScreenParser @Inject constructor() {
+    private val labelValueExtractor = LabelValueExtractor()
+
+    private val vsMatchRegex = Regex("""^(.+?)\s+(?:vs\.?|v\.|مقابل|در\s+برابر|×)\s+(.+)$""", RegexOption.IGNORE_CASE)
+    private val scoreboardInlineRegex = Regex("""^([^\d\n:–\-]{2,}?)\s+(\d{1,3})\s*[-:–]\s*(\d{1,3})\s+([^\d\n:–\-]{2,})$""")
+    private val dateRegex = Regex("""(?<!\d)(\d{4}[/\-]\d{1,2}[/\-]\d{1,2}|\d{1,2}[/\-]\d{1,2}[/\-]\d{2,4})(?!\d)""")
+    private val explicitPointsRegex = Regex("""(?i)(?:\+?([1-4])\s*(?:pt|pts|point|points|امتیاز|امتیازی)?|([1-4])\s*امتیازی|دو\s*امتیازی|سه\s*امتیازی)""")
+    private val quarterBreakdownParenRegex = Regex("""\(\s*(\d{1,3}\s*[-:–]\s*\d{1,3}(?:\s*,\s*\d{1,3}\s*[-:–]\s*\d{1,3}){0,4})\s*\)""")
+    private val xbetHandicapSelectionRegex = Regex("""^[12]\s*\([+\-]?\d+(?:\.\d+)?\)$""")
+    private val xbet1x2SelectionRegex = Regex("""^(?:[Ww][12]|[Xx]|1[Xx]|2[Xx]|12)$""")
+    private val xbetTotalSelectionRegex = Regex(
+        """^(?:(?:[Tt][OoUu]|Total\s+Over|Total\s+Under|Over|Under)\s*\(?\d+(?:\.\d+)?\)?|\d+(?:\.\d+)?\s*[OoUu]|Even|Odd)$""",
+        RegexOption.IGNORE_CASE
+    )
+    private val standaloneOddsNumberRegex = Regex("""^\d{1,3}(?:\.\d{1,3})?$""")
+    private val xbetCombinedSelectionOddsRegex = Regex(
+        """^(.+?)\s+([0-9\u06F0-\u06F9\u0660-\u0669]{1,3}(?:[.\u066B][0-9\u06F0-\u06F9\u0660-\u0669]{1,3})?)$""",
+        RegexOption.DOT_MATCHES_ALL
+    )
+    private val webChromeNavTokens = setOf(
+        "1xbet", "log in", "login", "sign in", "registration", "register", "deposit",
+        "bet slip", "betslip", "favorites", "favourites", "history", "menu", "search",
+        "sports", "esports", "casino", "promo", "home", "live", "top", "more",
+        "settings", "download app", "open in app", "all markets", "popular",
+        "ورود", "ثبت نام", "ثبت‌نام", "واریز", "منو", "جستجو", "علاقه‌مندی‌ها", "تاریخچه"
+    )
+
+    fun parse(
+        snapshot: ScreenSnapshot,
+        rules: ParserRuleConfig = ParserRuleConfig.default()
+    ): ParsedScreenResult {
+        val lines = snapshot.readableLines()
+        val rawText = lines.joinToString("\n")
+        val labeledPairs = labelValueExtractor.extractLabeledPairs(snapshot.rootNode, snapshot.isRtlHint)
+        val extractedNumbers = labelValueExtractor.extractAllNumbers(lines)
+
+        val scoreRegex = runCatching { Regex(rules.scoreSeparatorRegex) }
+            .getOrElse { Regex("""(\d{1,3})\s*[-:–]\s*(\d{1,3})""") }
+        val oddsRegex = runCatching { Regex(rules.oddsNumericRegex) }
+            .getOrElse { Regex("""(?<!\d)\d{1,3}\.\d{1,3}(?!\d)""") }
+
+        var homeTeam: String? = null
+        var awayTeam: String? = null
+        var title: String? = null
+        var sourceMatchId: String? = null
+        var homeScore: Int? = null
+        var awayScore: Int? = null
+        var quarter = QuarterSegment.UNKNOWN
+        var status = MatchStatus.UNKNOWN
+        var sourceDate: String? = null
+        var sourceClock: String? = null
+        var matchMinute: Int? = null
+        var matchSecond: Int? = null
+        val explicitQuarterScores = linkedMapOf<QuarterSegment, Pair<Int, Int>>()
+
+        // Pass 1: Extract strongly-typed fields from LabeledPairs (Resource-ID, Inline, Sibling, Spatial)
+        for (pair in labeledPairs) {
+            val rawLabelTrim = pair.label.trim()
+            val rawValueTrim = pair.value.trim()
+            if (detectMarketSectionHeader(rawLabelTrim) != null ||
+                isXbetSelectionToken(rawLabelTrim) ||
+                xbetHandicapSelectionRegex.matches(rawValueTrim) ||
+                xbetTotalSelectionRegex.matches(rawValueTrim) ||
+                extractCombinedXbetSelectionAndOdds(rawLabelTrim) != null ||
+                extractCombinedXbetSelectionAndOdds(rawValueTrim) != null
+            ) {
+                continue
+            }
+            val labelNorm = PersianTextNormalizer.normalizePersianChars(pair.label).lowercase().trim()
+            val rawValueTrimmed = pair.value.trim()
+            val valueTrimmed = if (pair.relationType == LabelValueExtractor.RELATION_RESOURCE_ID_TAG) {
+                labelValueExtractor.parseInlinePair(rawValueTrimmed)?.second?.trim() ?: rawValueTrimmed
+            } else {
+                rawValueTrimmed
+            }
+            val valueNorm = PersianTextNormalizer.normalizeForNumericParsing(valueTrimmed)
+
+            when {
+                labelNorm == "home_team" ||
+                    isHomeTeamLabel(labelNorm) -> {
+                    if (homeTeam == null && !isPureNumeric(valueNorm)) homeTeam = cleanTeamName(valueTrimmed)
+                }
+
+                labelNorm == "away_team" ||
+                    isAwayTeamLabel(labelNorm) -> {
+                    if (awayTeam == null && !isPureNumeric(valueNorm)) awayTeam = cleanTeamName(valueTrimmed)
+                }
+
+                labelNorm == "home_score" ||
+                    isHomeScoreLabel(labelNorm) -> {
+                    if (homeScore == null) {
+                        homeScore = PersianTextNormalizer.extractIntegers(valueNorm).firstOrNull()
+                    }
+                }
+
+                labelNorm == "away_score" ||
+                    isAwayScoreLabel(labelNorm) -> {
+                    if (awayScore == null) {
+                        awayScore = PersianTextNormalizer.extractIntegers(valueNorm).firstOrNull()
+                    }
+                }
+
+                labelNorm == "score" || labelNorm == "نتیجه" || labelNorm == "امتیاز کل" -> {
+                    val m = scoreRegex.find(valueNorm)
+                    if (m != null) {
+                        if (homeScore == null) homeScore = m.groupValues[1].toIntOrNull()
+                        if (awayScore == null) awayScore = m.groupValues[2].toIntOrNull()
+                    }
+                }
+
+                labelNorm == "quarter" || labelNorm.contains("کوارتر") || labelNorm.contains("ربع") ||
+                    labelNorm.contains("quarter") || labelNorm.contains("period") -> {
+                    val q = detectQuarter(valueTrimmed, rules)
+                    // Check if this label itself specifies a concrete quarter score (e.g. "کوارتر ۱: 22-18" or "Q1 Score: 22-18")
+                    val labelQuarter = detectQuarter(pair.label, rules)
+                    val qScoreMatch = scoreRegex.find(valueNorm)
+                    if (labelQuarter.isConcreteQuarter() && qScoreMatch != null) {
+                        val hq = qScoreMatch.groupValues[1].toIntOrNull()
+                        val aq = qScoreMatch.groupValues[2].toIntOrNull()
+                        if (hq != null && aq != null) {
+                            explicitQuarterScores[labelQuarter] = hq to aq
+                        }
+                    } else if (!labelQuarter.isConcreteQuarter() && q.isConcreteQuarter() && quarter == QuarterSegment.UNKNOWN) {
+                        quarter = q
+                    }
+                }
+
+                labelNorm == "clock" || labelNorm == "زمان" || labelNorm == "ساعت" ||
+                    labelNorm == "وقت بازی" || labelNorm == "time" ||
+                    labelNorm.startsWith("time elapsed") || labelNorm.startsWith("زمان سپری") -> {
+                    if (sourceClock == null) {
+                        val parsedClock = PersianTextNormalizer.parseSpacedClockMinuteSecond(valueTrimmed)
+                        if (parsedClock != null) {
+                            matchMinute = parsedClock.first
+                            matchSecond = parsedClock.second
+                            sourceClock = "${parsedClock.first.toString().padStart(2, '0')}:${parsedClock.second.toString().padStart(2, '0')}"
+                        }
+                    }
+                }
+
+                labelNorm == "status" || labelNorm == "وضعیت" || labelNorm == "وضعیت مسابقه" -> {
+                    val detected = detectStatus(valueTrimmed, rules)
+                    if (detected != MatchStatus.UNKNOWN) status = detected
+                }
+
+                labelNorm == "date" || labelNorm == "تاریخ" || labelNorm == "تاریخ مسابقه" -> {
+                    if (sourceDate == null) sourceDate = valueTrimmed
+                }
+
+                labelNorm == "title" || labelNorm == "عنوان" || labelNorm == "لیگ" ||
+                    labelNorm == "مسابقه" || labelNorm == "رقابت" || labelNorm == "league" -> {
+                    if (title == null) title = valueTrimmed
+                }
+
+                labelNorm == "source_match_id" || labelNorm == "شناسه مسابقه" -> {
+                    if (sourceMatchId == null) sourceMatchId = valueTrimmed
+                }
+            }
+        }
+
+        // Pass 2: Fallback team/score/quarter/status/clock/date scanning from raw lines
+        val clockLineIndices = mutableSetOf<Int>()
+        for ((idx, line) in lines.withIndex()) {
+            val lowerLine = PersianTextNormalizer.normalizePersianChars(line).lowercase().trim()
+            if (lowerLine == "time elapsed:" || lowerLine == "time elapsed" ||
+                lowerLine.startsWith("time elapsed") || lowerLine.startsWith("زمان سپری")
+            ) {
+                val inlineClock = PersianTextNormalizer.parseSpacedClockMinuteSecond(line)
+                if (inlineClock != null) {
+                    clockLineIndices.add(idx)
+                    if (sourceClock == null) {
+                        matchMinute = inlineClock.first
+                        matchSecond = inlineClock.second
+                        sourceClock = "${inlineClock.first.toString().padStart(2, '0')}:${inlineClock.second.toString().padStart(2, '0')}"
+                    }
+                } else if (idx + 1 < lines.size) {
+                    val parsedClock = PersianTextNormalizer.parseSpacedClockMinuteSecond(lines[idx + 1])
+                    if (parsedClock != null) {
+                        clockLineIndices.add(idx + 1)
+                        if (sourceClock == null) {
+                            matchMinute = parsedClock.first
+                            matchSecond = parsedClock.second
+                            sourceClock = "${parsedClock.first.toString().padStart(2, '0')}:${parsedClock.second.toString().padStart(2, '0')}"
+                        }
+                    }
+                }
+            }
+        }
+
+        for ((idx, line) in lines.withIndex()) {
+            val normLine = PersianTextNormalizer.normalizeForNumericParsing(line)
+
+            // Parse 1xBet parenthesized quarter breakdown: "Including Overtime, 3rd quarter, (28-18, 24-18, 16-15)"
+            quarterBreakdownParenRegex.find(normLine)?.let { pm ->
+                val quarterPairs = pm.groupValues[1].split(',')
+                val orderedQuarters = listOf(QuarterSegment.Q1, QuarterSegment.Q2, QuarterSegment.Q3, QuarterSegment.Q4)
+                quarterPairs.take(4).forEachIndexed { qIdx, token ->
+                    scoreRegex.find(token.trim())?.let { sm ->
+                        val hq = sm.groupValues[1].toIntOrNull()
+                        val aq = sm.groupValues[2].toIntOrNull()
+                        if (hq != null && aq != null) {
+                            explicitQuarterScores.putIfAbsent(orderedQuarters[qIdx], hq to aq)
+                        }
+                    }
+                }
+            }
+
+            if (homeTeam == null || awayTeam == null) {
+                scoreboardInlineRegex.matchEntire(normLine.trim())?.let { match ->
+                    // Recover display text from original line using same regex on digit-normalized copy
+                    val origMatch = scoreboardInlineRegex.matchEntire(PersianTextNormalizer.normalizeDigits(line).trim())
+                    if (origMatch != null) {
+                        homeTeam = cleanTeamName(origMatch.groupValues[1])
+                        if (homeScore == null) homeScore = origMatch.groupValues[2].toIntOrNull()
+                        if (awayScore == null) awayScore = origMatch.groupValues[3].toIntOrNull()
+                        awayTeam = cleanTeamName(origMatch.groupValues[4])
+                    } else {
+                        homeTeam = cleanTeamName(match.groupValues[1])
+                        if (homeScore == null) homeScore = match.groupValues[2].toIntOrNull()
+                        if (awayScore == null) awayScore = match.groupValues[3].toIntOrNull()
+                        awayTeam = cleanTeamName(match.groupValues[4])
+                    }
+                }
+            }
+
+            if (homeTeam == null || awayTeam == null) {
+                vsMatchRegex.matchEntire(line.trim())?.let { m ->
+                    val left = cleanTeamName(m.groupValues[1])
+                    val right = cleanTeamName(m.groupValues[2])
+                    if (left.isNotEmpty() && right.isNotEmpty() &&
+                        !isPureNumeric(left) && !isPureNumeric(right)
+                    ) {
+                        if (homeTeam == null) homeTeam = left
+                        if (awayTeam == null) awayTeam = right
+                    }
+                }
+            }
+
+            // Explicit per-quarter score line (e.g. "Q1 Score: 22-18" or "امتیاز کوارتر ۱: ۲۲ - ۱۸")
+            val lineQuarter = detectQuarter(line, rules)
+            if (lineQuarter.isConcreteQuarter()) {
+                val lowerNorm = PersianTextNormalizer.normalizePersianChars(line).lowercase()
+                val looksLikeQuarterOnlyScore =
+                    lowerNorm.contains("امتیاز کوارتر") ||
+                        lowerNorm.contains("quarter score") ||
+                        Regex("""^(?:q[1-4]|کوارتر\s*[1-4]|ربع\s*(?:اول|دوم|سوم|چهارم))\s*[:：]\s*\d{1,3}\s*[-:–]\s*\d{1,3}$""")
+                            .matches(lowerNorm.trim())
+                if (looksLikeQuarterOnlyScore) {
+                    scoreRegex.find(normLine)?.let { sm ->
+                        val hq = sm.groupValues[1].toIntOrNull()
+                        val aq = sm.groupValues[2].toIntOrNull()
+                        if (hq != null && aq != null) {
+                            explicitQuarterScores.putIfAbsent(lineQuarter, hq to aq)
+                        }
+                    }
+                } else if (quarter == QuarterSegment.UNKNOWN) {
+                    quarter = lineQuarter
+                }
+            }
+
+            if (status == MatchStatus.UNKNOWN) {
+                val detected = detectStatus(line, rules)
+                if (detected != MatchStatus.UNKNOWN) status = detected
+            }
+
+            if (sourceClock == null && idx !in clockLineIndices && !isPlayByPlayEventLine(line, rules)) {
+                val parsedClock = PersianTextNormalizer.parseClockMinuteSecond(line)
+                if (parsedClock != null) {
+                    matchMinute = parsedClock.first
+                    matchSecond = parsedClock.second
+                    sourceClock = "${parsedClock.first.toString().padStart(2, '0')}:${parsedClock.second.toString().padStart(2, '0')}"
+                }
+            }
+
+            if (sourceDate == null) {
+                dateRegex.find(normLine)?.let { dm ->
+                    sourceDate = line.substring(dm.range.first, dm.range.last + 1).trim()
+                }
+            }
+        }
+
+        // 1xBet-style header fallback: detect standalone score ("68 : 51") and flanking team names when no explicit labels exist
+        if (homeScore == null || awayScore == null || homeTeam == null || awayTeam == null) {
+            var scoreLineIdx = -1
+            for ((idx, line) in lines.withIndex()) {
+                if (idx in clockLineIndices || isPlayByPlayEventLine(line, rules)) continue
+                val normLine = PersianTextNormalizer.normalizeForNumericParsing(line).trim()
+                if (dateRegex.matches(normLine)) continue
+                if (detectQuarter(line, rules).isConcreteQuarter() && explicitQuarterScores.containsKey(detectQuarter(line, rules))) {
+                    continue
+                }
+                val match = Regex("""^(\d{1,3})\s*[-:–]\s*(\d{1,3})$""").matchEntire(normLine)
+                if (match != null) {
+                    if (homeScore == null) homeScore = match.groupValues[1].toIntOrNull()
+                    if (awayScore == null) awayScore = match.groupValues[2].toIntOrNull()
+                    scoreLineIdx = idx
+                    break
+                }
+            }
+
+            if ((homeTeam == null || awayTeam == null) && scoreLineIdx >= 0) {
+                val windowStart = (scoreLineIdx - 2).coerceAtLeast(0)
+                val windowEnd = (scoreLineIdx + 4).coerceAtMost(lines.lastIndex)
+                val teamCandidates = (windowStart..windowEnd)
+                    .filter { it != scoreLineIdx && it !in clockLineIndices }
+                    .map { lines[it].trim() }
+                    .filter { candidate -> isLikelyStandaloneTeamName(candidate, rules, oddsRegex) }
+                if (teamCandidates.size >= 2) {
+                    if (homeTeam == null) homeTeam = cleanTeamName(teamCandidates[0])
+                    if (awayTeam == null) awayTeam = cleanTeamName(teamCandidates[1])
+                }
+            }
+        }
+
+        // Title fallback: first non-team, non-numeric header line if no explicit title pair existed
+        if (title == null) {
+            title = lines.firstOrNull { line ->
+                val trimmed = line.trim()
+                val lowerNorm = PersianTextNormalizer.normalizePersianChars(trimmed).lowercase()
+                trimmed.length in 4..80 &&
+                    trimmed != homeTeam &&
+                    trimmed != awayTeam &&
+                    !trimmed.contains(homeTeam ?: "\u0000") &&
+                    !trimmed.contains(awayTeam ?: "\u0000") &&
+                    lowerNorm !in webChromeNavTokens &&
+                    !looksLikeBareUrl(lowerNorm) &&
+                    !isPureNumeric(PersianTextNormalizer.normalizeForNumericParsing(trimmed)) &&
+                    detectQuarter(trimmed, rules) == QuarterSegment.UNKNOWN &&
+                    detectStatus(trimmed, rules) == MatchStatus.UNKNOWN &&
+                    labelValueExtractor.parseInlinePair(trimmed) == null &&
+                    !isOddsLine(trimmed, rules, oddsRegex)
+            }
+        }
+
+        // Detect active market/quarter tab from selected UI node (e.g. 1xBet "3rd quarter" / "4th quarter" sub-tab)
+        val activeMarketQuarter = detectSelectedMarketQuarterTab(snapshot, rules)
+
+        // Requirement #3: 12-minute basketball/cyber-league clock-to-quarter fallback (0-12 Q1, 12-24 Q2, 24-36 Q3, 36-48 Q4)
+        if (quarter == QuarterSegment.UNKNOWN && matchMinute != null) {
+            quarter = inferQuarterFromElapsedClock(matchMinute!!, matchSecond ?: 0)
+        }
+
+        // Extract odds entries from LabeledPairs and raw lines, scoped to activeMarketQuarter if a quarter tab is selected
+        val oddsQuarter = activeMarketQuarter ?: quarter
+        val oddsEntries = extractOddsEntries(
+            labeledPairs = labeledPairs,
+            lines = lines,
+            rules = rules,
+            oddsRegex = oddsRegex,
+            activeQuarter = oddsQuarter,
+            homeTeam = homeTeam,
+            awayTeam = awayTeam
+        )
+
+        // Extract explicit play-by-play scoring event lines (if present)
+        val explicitScoringLines = extractExplicitScoringLines(
+            lines = lines,
+            rules = rules,
+            scoreRegex = scoreRegex,
+            activeQuarter = quarter,
+            homeTeam = homeTeam,
+            awayTeam = awayTeam
+        )
+
+        return ParsedScreenResult(
+            packageName = snapshot.packageName,
+            homeTeamName = homeTeam,
+            awayTeamName = awayTeam,
+            title = title,
+            sourceMatchId = sourceMatchId,
+            homeScore = homeScore,
+            awayScore = awayScore,
+            quarter = quarter,
+            activeMarketQuarter = activeMarketQuarter,
+            status = status,
+            sourceReportedDate = sourceDate,
+            sourceReportedClock = sourceClock,
+            matchMinute = matchMinute,
+            matchSecond = matchSecond,
+            explicitQuarterScores = explicitQuarterScores,
+            explicitScoringLines = explicitScoringLines,
+            oddsEntries = oddsEntries,
+            labeledPairs = labeledPairs,
+            extractedNumbers = extractedNumbers,
+            rawText = rawText
+        )
+    }
+
+    private fun extractOddsEntries(
+        labeledPairs: List<LabeledPair>,
+        lines: List<String>,
+        rules: ParserRuleConfig,
+        oddsRegex: Regex,
+        activeQuarter: QuarterSegment,
+        homeTeam: String?,
+        awayTeam: String?
+    ): List<ParsedOddsEntry> {
+        val entries = linkedMapOf<String, ParsedOddsEntry>()
+        val targetQuarter = if (activeQuarter.isConcreteQuarter()) activeQuarter else QuarterSegment.OVERALL
+
+        val homeTeamKey = homeTeam?.let { PersianTextNormalizer.canonicalTeamKey(it) }?.takeIf { it.isNotEmpty() }
+        val awayTeamKey = awayTeam?.let { PersianTextNormalizer.canonicalTeamKey(it) }?.takeIf { it.isNotEmpty() }
+
+        for (pair in labeledPairs) {
+            val rawLabelTrim = pair.label.trim()
+            val rawValueTrim = pair.value.trim()
+            if (detectMarketSectionHeader(rawLabelTrim) != null ||
+                isXbetSelectionToken(rawLabelTrim) ||
+                xbetHandicapSelectionRegex.matches(rawValueTrim) ||
+                xbetTotalSelectionRegex.matches(rawValueTrim) ||
+                extractCombinedXbetSelectionAndOdds(rawLabelTrim) != null ||
+                extractCombinedXbetSelectionAndOdds(rawValueTrim) != null
+            ) {
+                continue
+            }
+            val labelNorm = PersianTextNormalizer.normalizePersianChars(pair.label).lowercase()
+            val labelTeamKey = PersianTextNormalizer.canonicalTeamKey(pair.label)
+            val valueNorm = PersianTextNormalizer.normalizeForNumericParsing(pair.value)
+            val oddsMatch = oddsRegex.find(valueNorm) ?: continue
+            val numeric = oddsMatch.value.toDoubleOrNull()
+            if (numeric == null || numeric < 1.01 || numeric > 500.0) continue
+
+            val isOddsTagged = labelNorm.startsWith("odds:") ||
+                rules.oddsMarketKeywords.any { kw ->
+                    labelNorm.contains(PersianTextNormalizer.normalizePersianChars(kw).lowercase())
+                } ||
+                labelNorm.contains("برد میزبان") ||
+                labelNorm.contains("برد میهمان") ||
+                labelNorm.contains("home win") ||
+                labelNorm.contains("away win") ||
+                (homeTeamKey != null && labelTeamKey.contains(homeTeamKey)) ||
+                (awayTeamKey != null && labelTeamKey.contains(awayTeamKey))
+
+            if (!isOddsTagged) continue
+
+            val (marketName, selectionName) = inferMarketAndSelection(pair.label, homeTeam, awayTeam)
+            val rawOddsToken = extractRawOddsSubstring(pair.value, oddsMatch.range)
+            val dedupKey = "${marketName.lowercase()}::${selectionName.lowercase()}::${targetQuarter.name}"
+            entries.putIfAbsent(
+                dedupKey,
+                ParsedOddsEntry(
+                    marketName = marketName,
+                    selectionName = selectionName,
+                    oddsValueRaw = rawOddsToken,
+                    oddsValueNumeric = numeric,
+                    quarter = targetQuarter
+                )
+            )
+        }
+
+        // Also inspect lines formatted like "ضریب برنده | میزبان: ۱.۸۵" or "Moneyline Home 1.85"
+        for (line in lines) {
+            val trimmedLine = line.trim()
+            if (isXbetSelectionToken(trimmedLine) ||
+                extractCombinedXbetSelectionAndOdds(trimmedLine) != null
+            ) {
+                continue
+            }
+            val lineNorm = PersianTextNormalizer.normalizeForNumericParsing(line)
+            if (!isOddsLine(line, rules, oddsRegex)) continue
+            val oddsMatch = oddsRegex.find(lineNorm) ?: continue
+            val numeric = oddsMatch.value.toDoubleOrNull() ?: continue
+            if (numeric < 1.01 || numeric > 500.0) continue
+
+            val labelPart = line.substring(0, oddsMatch.range.first).trim().trimEnd(':', '：', '-', '|', '–')
+            if (labelPart.isBlank()) continue
+            val (marketName, selectionName) = inferMarketAndSelection(labelPart, homeTeam, awayTeam)
+            val rawOddsToken = extractRawOddsSubstring(line, oddsMatch.range)
+            val dedupKey = "${marketName.lowercase()}::${selectionName.lowercase()}::${targetQuarter.name}"
+            entries.putIfAbsent(
+                dedupKey,
+                ParsedOddsEntry(
+                    marketName = marketName,
+                    selectionName = selectionName,
+                    oddsValueRaw = rawOddsToken,
+                    oddsValueNumeric = numeric,
+                    quarter = targetQuarter
+                )
+            )
+        }
+
+        // 1xBet-style section-based odds extraction: Market Header ("Handicap", "1X2", "Total") followed by Selection + Odds lines
+        var currentSectionMarket: String? = null
+        var i = 0
+        while (i < lines.size) {
+            val line = lines[i].trim()
+            val detectedHeader = detectMarketSectionHeader(line)
+            if (detectedHeader != null) {
+                currentSectionMarket = detectedHeader
+                i += 1
+                continue
+            }
+            if (currentSectionMarket != null) {
+                // Single-node combined button in mobile Chrome WebView (e.g. "1 (-8.5) 2.93", "Over (45.5) 1.85", "W1\n1.29")
+                val combined = extractCombinedXbetSelectionAndOdds(line)
+                if (combined != null) {
+                    val (selPart, oddsRaw, numeric) = combined
+                    val dedupKey = "${currentSectionMarket.lowercase()}::${selPart.lowercase()}::${targetQuarter.name}"
+                    entries.putIfAbsent(
+                        dedupKey,
+                        ParsedOddsEntry(
+                            marketName = currentSectionMarket,
+                            selectionName = selPart,
+                            oddsValueRaw = oddsRaw,
+                            oddsValueNumeric = numeric,
+                            quarter = targetQuarter
+                        )
+                    )
+                    i += 1
+                    continue
+                }
+            }
+            if (currentSectionMarket != null && i + 1 < lines.size) {
+                val nextLine = lines[i + 1].trim()
+                val nextNorm = PersianTextNormalizer.normalizeForNumericParsing(nextLine).trim()
+                val isXbetSelection = isXbetSelectionToken(line)
+                if (isXbetSelection && standaloneOddsNumberRegex.matches(nextNorm)) {
+                    val numeric = nextNorm.toDoubleOrNull()
+                    if (numeric != null && numeric in 1.01..500.0) {
+                        val dedupKey = "${currentSectionMarket.lowercase()}::${line.lowercase()}::${targetQuarter.name}"
+                        entries.putIfAbsent(
+                            dedupKey,
+                            ParsedOddsEntry(
+                                marketName = currentSectionMarket,
+                                selectionName = line,
+                                oddsValueRaw = nextLine,
+                                oddsValueNumeric = numeric,
+                                quarter = targetQuarter
+                            )
+                        )
+                        i += 2
+                        continue
+                    }
+                }
+            }
+            i += 1
+        }
+
+        return entries.values.toList()
+    }
+
+    private fun isXbetSelectionToken(text: String): Boolean =
+        xbetHandicapSelectionRegex.matches(text) ||
+            xbet1x2SelectionRegex.matches(text) ||
+            xbetTotalSelectionRegex.matches(text)
+
+    private fun extractCombinedXbetSelectionAndOdds(text: String): Triple<String, String, Double>? {
+        val m = xbetCombinedSelectionOddsRegex.matchEntire(text.trim()) ?: return null
+        val selPart = m.groupValues[1].trim()
+        val oddsRaw = m.groupValues[2].trim()
+        if (!isXbetSelectionToken(selPart)) return null
+        val oddsNorm = PersianTextNormalizer.normalizeForNumericParsing(oddsRaw).trim()
+        if (!standaloneOddsNumberRegex.matches(oddsNorm)) return null
+        val numeric = oddsNorm.toDoubleOrNull() ?: return null
+        if (numeric !in 1.01..500.0) return null
+        return Triple(selPart, oddsRaw, numeric)
+    }
+
+    private fun looksLikeBareUrl(lowerText: String): Boolean =
+        lowerText.startsWith("http://") ||
+            lowerText.startsWith("https://") ||
+            lowerText.contains(".com/") ||
+            lowerText.contains(".ir/") ||
+            lowerText.contains("1xbet.") ||
+            lowerText.contains("xbet.")
+
+    private fun detectMarketSectionHeader(line: String): String? {
+        val norm = PersianTextNormalizer.normalizePersianChars(line).lowercase().trim()
+        return when {
+            norm == "handicap" || norm == "هندیکپ" ||
+                norm.startsWith("handicap (") || norm.startsWith("handicap.") -> "Handicap"
+            norm == "1x2" || norm.startsWith("1x2 (") || norm.startsWith("1x2.") -> "1X2"
+            norm == "total" || norm == "مجموع" || norm == "مجموع امتیازات" ||
+                norm.startsWith("total (") || norm.startsWith("total.") -> "Total"
+            norm == "total 1" || norm == "team 1 total" || norm == "individual total 1" ||
+                norm.startsWith("individual total 1") || norm.startsWith("total 1 (") -> "Total 1"
+            norm == "total 2" || norm == "team 2 total" || norm == "individual total 2" ||
+                norm.startsWith("individual total 2") || norm.startsWith("total 2 (") -> "Total 2"
+            norm == "even/odd" || norm == "total even/odd" || norm == "زوج و فرد" -> "Even/Odd"
+            norm == "double chance" || norm == "شانس دو برابر" -> "Double Chance"
+            else -> null
+        }
+    }
+
+    private fun detectSelectedMarketQuarterTab(
+        snapshot: ScreenSnapshot,
+        rules: ParserRuleConfig
+    ): QuarterSegment? {
+        for (node in snapshot.rootNode.flatten()) {
+            if (!node.isSelected) continue
+            val text = node.primaryDisplayText() ?: continue
+            val q = detectQuarter(text, rules)
+            if (q.isConcreteQuarter()) return q
+            val norm = PersianTextNormalizer.normalizePersianChars(text).lowercase().trim()
+            if (norm == "regular time" || norm == "full time" || norm == "including overtime" || norm == "کلی") {
+                return QuarterSegment.OVERALL
+            }
+        }
+        return null
+    }
+
+    private fun inferQuarterFromElapsedClock(minute: Int, second: Int): QuarterSegment {
+        val totalSeconds = minute * 60 + second
+        return when {
+            totalSeconds <= 12 * 60 -> QuarterSegment.Q1
+            totalSeconds <= 24 * 60 -> QuarterSegment.Q2
+            totalSeconds <= 36 * 60 -> QuarterSegment.Q3
+            totalSeconds <= 48 * 60 -> QuarterSegment.Q4
+            else -> QuarterSegment.UNKNOWN
+        }
+    }
+
+    private fun isLikelyStandaloneTeamName(
+        candidate: String,
+        rules: ParserRuleConfig,
+        oddsRegex: Regex
+    ): Boolean {
+        if (candidate.length !in 2..56) return false
+        val norm = PersianTextNormalizer.normalizeForNumericParsing(candidate).lowercase().trim()
+        if (isPureNumeric(norm)) return false
+        if (norm in webChromeNavTokens || looksLikeBareUrl(norm)) return false
+        if (norm.contains("including overtime") || norm.startsWith("time elapsed") ||
+            norm.startsWith("all markets") || norm == "popular" || norm == "total" || norm == "handicap" ||
+            norm == "1x2" || norm.startsWith("basketball.") || norm.startsWith("overtime") ||
+            norm.startsWith("زمان سپری")
+        ) {
+            return false
+        }
+        if (detectQuarter(candidate, rules).isConcreteQuarter()) return false
+        if (detectStatus(candidate, rules) != MatchStatus.UNKNOWN) return false
+        if (labelValueExtractor.parseInlinePair(candidate) != null) return false
+        if (isOddsLine(candidate, rules, oddsRegex)) return false
+        return Regex("[A-Za-z\u0600-\u06FF]{2,}").containsMatchIn(candidate)
+    }
+
+    private fun extractRawOddsSubstring(original: String, normalizedMatchRange: IntRange): String {
+        val digitNormalized = PersianTextNormalizer.normalizeDigits(original)
+        val rawOddsRegex = Regex("""(?<!\d)\d{1,3}[.\u066B]\d{1,3}(?!\d)""")
+        val found = rawOddsRegex.find(digitNormalized)
+        return if (found != null && found.range.last < original.length) {
+            original.substring(found.range.first, found.range.last + 1).trim()
+        } else if (normalizedMatchRange.last < original.length) {
+            original.substring(normalizedMatchRange.first, normalizedMatchRange.last + 1).trim()
+        } else {
+            original.trim()
+        }
+    }
+
+    private fun inferMarketAndSelection(
+        rawLabel: String,
+        homeTeam: String?,
+        awayTeam: String?
+    ): Pair<String, String> {
+        val cleaned = rawLabel.removePrefix("odds:").replace('_', ' ').trim()
+        val norm = PersianTextNormalizer.normalizePersianChars(cleaned).lowercase()
+        val teamSearchKey = PersianTextNormalizer.canonicalTeamKey(cleaned)
+        val homeTeamKey = homeTeam?.let { PersianTextNormalizer.canonicalTeamKey(it) }?.takeIf { it.isNotEmpty() }
+        val awayTeamKey = awayTeam?.let { PersianTextNormalizer.canonicalTeamKey(it) }?.takeIf { it.isNotEmpty() }
+
+        val market = when {
+            norm.contains("مجموع") || norm.contains("total") || norm.contains("over") || norm.contains("under") -> "مجموع امتیازات"
+            norm.contains("هندیکپ") || norm.contains("handicap") || norm.contains("spread") -> "هندیکپ"
+            else -> "برنده مسابقه"
+        }
+
+        val selection = when {
+            norm.contains("|") -> cleaned.substringAfterLast("|").trim()
+            norm.contains("میزبان") || norm.contains("home") ||
+                (homeTeamKey != null && teamSearchKey.contains(homeTeamKey)) ->
+                homeTeam ?: "میزبان"
+            norm.contains("میهمان") || norm.contains("مهمان") || norm.contains("away") ||
+                (awayTeamKey != null && teamSearchKey.contains(awayTeamKey)) ->
+                awayTeam ?: "میهمان"
+            norm.contains("over") || norm.contains("بالا") -> "بالاتر"
+            norm.contains("under") || norm.contains("پایین") -> "پایین‌تر"
+            else -> cleaned
+        }
+
+        return market to selection.ifBlank { cleaned }
+    }
+
+    private fun extractExplicitScoringLines(
+        lines: List<String>,
+        rules: ParserRuleConfig,
+        scoreRegex: Regex,
+        activeQuarter: QuarterSegment,
+        homeTeam: String?,
+        awayTeam: String?
+    ): List<ParsedScoringLine> {
+        val result = mutableListOf<ParsedScoringLine>()
+        for (line in lines) {
+            if (!isPlayByPlayEventLine(line, rules)) continue
+            val normLine = PersianTextNormalizer.normalizeForNumericParsing(line)
+            val lineQuarter = detectQuarter(line, rules).takeIf { it != QuarterSegment.UNKNOWN } ?: activeQuarter
+            val clock = PersianTextNormalizer.parseClockMinuteSecond(line)
+            val clockStr = clock?.let { "${it.first.toString().padStart(2, '0')}:${it.second.toString().padStart(2, '0')}" }
+
+            val points = parseExplicitPoints(line)
+            val scoreMatch = scoreRegex.find(normLine)
+            val homeAfter = scoreMatch?.groupValues?.getOrNull(1)?.toIntOrNull()
+            val awayAfter = scoreMatch?.groupValues?.getOrNull(2)?.toIntOrNull()
+
+            val (teamSide, teamName) = resolveScoringTeam(line, homeTeam, awayTeam)
+            if (teamSide != TeamSide.UNKNOWN || points != null) {
+                result.add(
+                    ParsedScoringLine(
+                        quarter = lineQuarter,
+                        teamName = teamName,
+                        teamSide = teamSide,
+                        pointsScored = points,
+                        matchMinute = clock?.first,
+                        matchSecond = clock?.second,
+                        homeScoreAfter = homeAfter,
+                        awayScoreAfter = awayAfter,
+                        sourceReportedTime = clockStr,
+                        rawSourceText = line.trim()
+                    )
+                )
+            }
+        }
+        return result
+    }
+
+    private fun parseExplicitPoints(line: String): Int? {
+        val norm = PersianTextNormalizer.normalizeForNumericParsing(line).lowercase()
+        return when {
+            norm.contains("سه امتیازی") || norm.contains("3pt") -> 3
+            norm.contains("دو امتیازی") || norm.contains("2pt") -> 2
+            norm.contains("آزاد") || norm.contains("1pt") || norm.contains("free throw") -> 1
+            else -> {
+                val m = explicitPointsRegex.find(norm)
+                m?.groupValues?.drop(1)?.firstOrNull { it.isNotEmpty() }?.toIntOrNull()
+            }
+        }
+    }
+
+    private fun resolveScoringTeam(
+        line: String,
+        homeTeam: String?,
+        awayTeam: String?
+    ): Pair<TeamSide, String> {
+        val norm = PersianTextNormalizer.canonicalTeamKey(line)
+        if (!homeTeam.isNullOrBlank() && norm.contains(PersianTextNormalizer.canonicalTeamKey(homeTeam))) {
+            return TeamSide.HOME to homeTeam
+        }
+        if (!awayTeam.isNullOrBlank() && norm.contains(PersianTextNormalizer.canonicalTeamKey(awayTeam))) {
+            return TeamSide.AWAY to awayTeam
+        }
+        if (norm.contains("میزبان") || norm.contains("home")) {
+            return TeamSide.HOME to (homeTeam ?: "میزبان")
+        }
+        if (norm.contains("میهمان") || norm.contains("مهمان") || norm.contains("away")) {
+            return TeamSide.AWAY to (awayTeam ?: "میهمان")
+        }
+        return TeamSide.UNKNOWN to "نامشخص"
+    }
+
+    private fun isPlayByPlayEventLine(line: String, rules: ParserRuleConfig): Boolean {
+        val norm = PersianTextNormalizer.normalizePersianChars(line).lowercase()
+        // Must contain a scoring event keyword and not be a simple summary header
+        val hasEventKw = rules.scoreEventKeywords.any { kw ->
+            val kwNorm = PersianTextNormalizer.normalizePersianChars(kw).lowercase()
+            containsKeywordSafely(norm, kwNorm)
+        }
+        if (!hasEventKw) return false
+        // Exclude pure label-value header pairs like "امتیاز میزبان: 74"
+        if (norm.startsWith("امتیاز میزبان") || norm.startsWith("امتیاز میهمان") || norm.startsWith("home score") || norm.startsWith("away score")) {
+            return false
+        }
+        return norm.contains("+") ||
+            containsKeywordSafely(norm, "2pt") || containsKeywordSafely(norm, "3pt") || containsKeywordSafely(norm, "1pt") ||
+            norm.contains("دو امتیازی") || norm.contains("سه امتیازی") || norm.contains("پرتاب") ||
+            containsKeywordSafely(norm, "scored") || containsKeywordSafely(norm, "basket") ||
+            (PersianTextNormalizer.parseClockMinuteSecond(line) != null && (norm.contains("امتیاز") || containsKeywordSafely(norm, "point") || containsKeywordSafely(norm, "points")))
+    }
+
+    private fun containsKeywordSafely(textLower: String, keywordLower: String): Boolean {
+        if (keywordLower.isEmpty()) return false
+        val isAsciiAlphaNum = keywordLower.all { it in 'a'..'z' || it in '0'..'9' || it == ' ' }
+        return if (isAsciiAlphaNum) {
+            Regex("""(?<![a-z0-9])${Regex.escape(keywordLower)}(?![a-z0-9])""").containsMatchIn(textLower)
+        } else {
+            textLower.contains(keywordLower)
+        }
+    }
+
+    private fun isOddsLine(line: String, rules: ParserRuleConfig, oddsRegex: Regex): Boolean {
+        val norm = PersianTextNormalizer.normalizeForNumericParsing(line).lowercase()
+        return oddsRegex.containsMatchIn(norm) &&
+            rules.oddsMarketKeywords.any { kw ->
+                norm.contains(PersianTextNormalizer.normalizePersianChars(kw).lowercase())
+            }
+    }
+
+    private fun detectQuarter(text: String, rules: ParserRuleConfig): QuarterSegment {
+        val norm = PersianTextNormalizer.normalizePersianChars(text).lowercase()
+        for ((segment, keywords) in rules.quarterKeywords) {
+            if (keywords.any { kw -> norm.contains(PersianTextNormalizer.normalizePersianChars(kw).lowercase()) }) {
+                return segment
+            }
+        }
+        return QuarterSegment.UNKNOWN
+    }
+
+    private fun detectStatus(text: String, rules: ParserRuleConfig): MatchStatus {
+        val norm = PersianTextNormalizer.normalizePersianChars(text).lowercase()
+        if (rules.statusFinishedKeywords.any { kw ->
+                norm.contains(PersianTextNormalizer.normalizePersianChars(kw).lowercase())
+            }
+        ) {
+            return MatchStatus.FINISHED
+        }
+        if (rules.statusInProgressKeywords.any { kw ->
+                norm.contains(PersianTextNormalizer.normalizePersianChars(kw).lowercase())
+            }
+        ) {
+            return MatchStatus.IN_PROGRESS
+        }
+        return MatchStatus.UNKNOWN
+    }
+
+    private fun isHomeTeamLabel(labelNorm: String): Boolean =
+        labelNorm == "میزبان" || labelNorm == "تیم میزبان" || labelNorm == "home" || labelNorm == "home team"
+
+    private fun isAwayTeamLabel(labelNorm: String): Boolean =
+        labelNorm == "میهمان" || labelNorm == "مهمان" || labelNorm == "تیم میهمان" ||
+            labelNorm == "تیم مهمان" || labelNorm == "away" || labelNorm == "away team"
+
+    private fun isHomeScoreLabel(labelNorm: String): Boolean =
+        labelNorm == "امتیاز میزبان" || labelNorm == "home score"
+
+    private fun isAwayScoreLabel(labelNorm: String): Boolean =
+        labelNorm == "امتیاز میهمان" || labelNorm == "امتیاز مهمان" || labelNorm == "away score"
+
+    private fun cleanTeamName(raw: String): String =
+        raw.trim().trim(':', '：', '-', '–', '|', ' ')
+
+    private fun isPureNumeric(norm: String): Boolean =
+        Regex("""^[+\-]?\d+(?:[.,:/]\d+)*(?:\s*[%٪])?$""").matches(norm.trim())
+}
