@@ -1,6 +1,7 @@
 package com.matchmonitor.core.extraction.model
 
 import com.matchmonitor.core.model.ObservationSource
+import com.matchmonitor.core.model.PersianTextNormalizer
 import com.matchmonitor.core.model.TimeSnapshot
 import kotlinx.serialization.Serializable
 
@@ -30,8 +31,8 @@ data class UiNodeSnapshot(
     val children: List<UiNodeSnapshot> = emptyList()
 ) {
     fun primaryDisplayText(): String? =
-        text?.trim()?.takeIf { it.isNotEmpty() }
-            ?: contentDescription?.trim()?.takeIf { it.isNotEmpty() }
+        text?.let { PersianTextNormalizer.stripBidiControlChars(it).trim() }?.takeIf { it.isNotEmpty() }
+            ?: contentDescription?.let { PersianTextNormalizer.stripBidiControlChars(it).trim() }?.takeIf { it.isNotEmpty() }
 
     fun collectReadableLines(): List<String> {
         if (isPassword) return emptyList()

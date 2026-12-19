@@ -33,6 +33,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.matchmonitor.app.ui.components.EmptyStateCard
 import com.matchmonitor.app.ui.components.KeyValueRow
+import com.matchmonitor.app.ui.components.PairedMarketTableCard
 import com.matchmonitor.app.ui.components.StatusBadge
 import com.matchmonitor.app.ui.theme.MatchMonitorColors
 import com.matchmonitor.app.ui.theme.TabularNumberStyle
@@ -40,6 +41,7 @@ import com.matchmonitor.app.util.SystemStatusHelper
 import com.matchmonitor.app.viewmodel.OddsHistoryItemUi
 import com.matchmonitor.app.viewmodel.OddsHistoryUiState
 import com.matchmonitor.app.viewmodel.OddsHistoryViewModel
+import com.matchmonitor.core.model.PairedMarketTableBuilder
 import com.matchmonitor.core.model.QuarterSegment
 
 @Composable
@@ -68,6 +70,7 @@ fun OddsHistoryScreen(
     modifier: Modifier = Modifier
 ) {
     var matchMenuExpanded by remember { mutableStateOf(false) }
+    var showPairedTables by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier
@@ -167,11 +170,50 @@ fun OddsHistoryScreen(
             }
         }
 
+        // View Mode Toggle: 2-column paired tables vs chronological change log
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            FilterChip(
+                selected = showPairedTables,
+                onClick = { showPairedTables = true },
+                label = { Text("نمای جدولی (۲ ستونه)") }
+            )
+            FilterChip(
+                selected = !showPairedTables,
+                onClick = { showPairedTables = false },
+                label = { Text("تاریخچه زمانی (${uiState.items.size})") }
+            )
+        }
+
         if (uiState.items.isEmpty()) {
             EmptyStateCard(
                 title = "تاریخچه ضریبی ثبت نشده است",
                 subtitle = "تمام تغییرات ضرایب به‌صورت افزایشی (Append-Only) و بدون بازنویسی مقادیر قبلی در این بخش نمایش داده می‌شوند."
             )
+        } else if (showPairedTables) {
+            val selectedMatch = uiState.matches.find { it.matchId == uiState.selectedMatchId }
+                ?: uiState.matches.singleOrNull()
+            val pairedTables = remember(uiState.items, selectedMatch?.homeTeamName, selectedMatch?.awayTeamName) {
+                PairedMarketTableBuilder.buildTables(
+                    records = uiState.items.map { it.record },
+                    homeTeamName = selectedMatch?.homeTeamName,
+                    awayTeamName = selectedMatch?.awayTeamName,
+                    groupByQuarter = true
+                )
+            }
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                items(
+                    pairedTables,
+                    key = { "odds_table_${it.quarter.name}_${it.marketName}" }
+                ) { table ->
+                    PairedMarketTableCard(table = table)
+                }
+            }
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),

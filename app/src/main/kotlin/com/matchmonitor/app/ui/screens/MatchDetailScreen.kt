@@ -21,6 +21,7 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -28,10 +29,12 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.matchmonitor.app.ui.components.EmptyStateCard
 import com.matchmonitor.app.ui.components.KeyValueRow
+import com.matchmonitor.app.ui.components.PairedMarketTableCard
 import com.matchmonitor.app.ui.theme.TabularNumberStyle
 import com.matchmonitor.app.util.SystemStatusHelper
 import com.matchmonitor.app.viewmodel.MatchDetailUiState
 import com.matchmonitor.app.viewmodel.MatchDetailViewModel
+import com.matchmonitor.core.model.PairedMarketTableBuilder
 import com.matchmonitor.core.model.QuarterSegment
 
 @Composable
@@ -94,6 +97,20 @@ fun MatchDetailScreen(
                 subtitle = "ممکن است این مسابقه از حافظه پاک شده باشد."
             )
             return
+        }
+
+        val pairedTables = remember(
+            uiState.filteredOddsHistory,
+            match.homeTeamName,
+            match.awayTeamName,
+            uiState.selectedSegment
+        ) {
+            PairedMarketTableBuilder.buildTables(
+                records = uiState.filteredOddsHistory,
+                homeTeamName = match.homeTeamName,
+                awayTeamName = match.awayTeamName,
+                groupByQuarter = uiState.selectedSegment == QuarterSegment.OVERALL
+            )
         }
 
         LazyColumn(
@@ -244,7 +261,31 @@ fun MatchDetailScreen(
             item {
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "تاریخچه ضرایب (${uiState.selectedSegment.toPersianLabel()})",
+                    text = "جداول ضرایب و متغیرها (${uiState.selectedSegment.toPersianLabel()})",
+                    style = MaterialTheme.typography.titleMedium
+                )
+            }
+            if (pairedTables.isEmpty()) {
+                item {
+                    Text(
+                        text = "جدول ضریبی در این بخش ثبت نشده است.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            } else {
+                items(
+                    pairedTables,
+                    key = { "table_${it.quarter.name}_${it.marketName}" }
+                ) { table ->
+                    PairedMarketTableCard(table = table)
+                }
+            }
+
+            item {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "تاریخچه زمانی تغییرات ضرایب (${uiState.selectedSegment.toPersianLabel()})",
                     style = MaterialTheme.typography.titleMedium
                 )
             }
@@ -258,6 +299,7 @@ fun MatchDetailScreen(
                 }
             } else {
                 items(uiState.filteredOddsHistory, key = { it.oddsId }) { odds ->
+                    val isRemoved = odds.newOddsRaw == "REMOVED" || odds.oddsValueRaw == "REMOVED"
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -265,7 +307,11 @@ fun MatchDetailScreen(
                     ) {
                         Column(modifier = Modifier.padding(10.dp)) {
                             Text(
-                                text = "${odds.marketName} / ${odds.selectionName}: ${odds.previousOddsRaw ?: "شروع"} ← ${odds.newOddsRaw}",
+                                text = if (isRemoved) {
+                                    "${odds.marketName} / ${odds.selectionName}: ${odds.previousOddsRaw ?: "شروع"} ← حذف گزینه"
+                                } else {
+                                    "${odds.marketName} / ${odds.selectionName}: ${odds.previousOddsRaw ?: "شروع"} ← ${odds.newOddsRaw}"
+                                },
                                 style = MaterialTheme.typography.bodyLarge.merge(TabularNumberStyle).copy(fontWeight = FontWeight.Medium)
                             )
                             Text(

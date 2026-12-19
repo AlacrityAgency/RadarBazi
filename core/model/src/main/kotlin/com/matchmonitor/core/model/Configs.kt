@@ -21,13 +21,13 @@ data class ParserRuleConfig(
         fun default(): ParserRuleConfig = ParserRuleConfig(
             scoreSeparatorRegex = """(\d{1,3})\s*[-:–]\s*(\d{1,3})""",
             quarterKeywords = mapOf(
-                QuarterSegment.Q1 to listOf("Q1", "1st Quarter", "Quarter 1", "کوارتر ۱", "کوارتر 1", "ربع اول"),
-                QuarterSegment.Q2 to listOf("Q2", "2nd Quarter", "Quarter 2", "کوارتر ۲", "کوارتر 2", "ربع دوم"),
-                QuarterSegment.Q3 to listOf("Q3", "3rd Quarter", "Quarter 3", "کوارتر ۳", "کوارتر 3", "ربع سوم"),
-                QuarterSegment.Q4 to listOf("Q4", "4th Quarter", "Quarter 4", "کوارتر ۴", "کوارتر 4", "ربع چهارم")
+                QuarterSegment.Q1 to listOf("Q1", "1st Quarter", "Quarter 1", "کوارتر ۱", "کوارتر 1", "کوارتر 1ام", "کوارتر ۱ام", "ربع اول"),
+                QuarterSegment.Q2 to listOf("Q2", "2nd Quarter", "Quarter 2", "کوارتر ۲", "کوارتر 2", "کوارتر 2ام", "کوارتر ۲ام", "ربع دوم"),
+                QuarterSegment.Q3 to listOf("Q3", "3rd Quarter", "Quarter 3", "کوارتر ۳", "کوارتر 3", "کوارتر 3ام", "کوارتر ۳ام", "ربع سوم"),
+                QuarterSegment.Q4 to listOf("Q4", "4th Quarter", "Quarter 4", "کوارتر ۴", "کوارتر 4", "کوارتر 4ام", "کوارتر ۴ام", "ربع چهارم")
             ),
             statusInProgressKeywords = listOf(
-                "live", "in progress", "in-progress", "playing", "time elapsed",
+                "live", "in progress", "in-progress", "playing", "time elapsed", "time-out",
                 "زنده", "در حال برگزاری", "در جریان", "زمان سپری شده"
             ),
             statusFinishedKeywords = listOf(
@@ -36,7 +36,7 @@ data class ParserRuleConfig(
             oddsMarketKeywords = listOf(
                 "odds", "moneyline", "spread", "handicap", "total", "over", "under", "winner",
                 "1x2", "w1", "w2",
-                "ضریب", "ضرایب", "برنده", "مجموع", "هندیکپ"
+                "ضریب", "ضرایب", "برنده", "تیم برنده", "مجموع", "هندیکپ", "دابل شانس", "نتیجه در زمان اصلی"
             ),
             clockRegex = """(?<!\d)(\d{1,2}):(\d{2})(?!\d)""",
             oddsNumericRegex = """(?<!\d)\d{1,3}\.\d{1,3}(?!\d)""",

@@ -49,6 +49,7 @@ data class ParsedScreenResult(
     val explicitQuarterScores: Map<QuarterSegment, Pair<Int, Int>>,
     val explicitScoringLines: List<ParsedScoringLine>,
     val oddsEntries: List<ParsedOddsEntry>,
+    val visibleMarketHeaders: Set<String> = emptySet(),
     val labeledPairs: List<LabeledPair>,
     val extractedNumbers: ExtractedNumbers,
     val rawText: String
@@ -67,10 +68,25 @@ class MatchScreenParser @Inject constructor() {
     private val explicitPointsRegex = Regex("""(?i)(?:\+?([1-4])\s*(?:pt|pts|point|points|امتیاز|امتیازی)?|([1-4])\s*امتیازی|دو\s*امتیازی|سه\s*امتیازی)""")
     private val quarterBreakdownParenRegex = Regex("""\(\s*(\d{1,3}\s*[-:–]\s*\d{1,3}(?:\s*,\s*\d{1,3}\s*[-:–]\s*\d{1,3}){0,4})\s*\)""")
     private val xbetHandicapSelectionRegex = Regex("""^[12]\s*\([+\-]?\d+(?:\.\d+)?\)$""")
+    private val persianHandicapSelectionRegex = Regex(
+        """^هندیکپ\s*(?:\([+\-]?\d+(?:\.\d+)?\)\s*تیم\s*[12]|[12]\s*\([+\-]?\d+(?:\.\d+)?\))$"""
+    )
     private val xbet1x2SelectionRegex = Regex("""^(?:[Ww][12]|[Xx]|1[Xx]|2[Xx]|12)$""")
+    private val persianDoubleChanceSelectionRegex = Regex(
+        """^برد\s+تیم\s+[12]\s+یا\s+(?:مساوی|تیم\s+[12])$"""
+    )
+    private val persianOutcomeSelectionRegex = Regex(
+        """^(?:برد\s+تیم\s+[12]|مساوی|تیم\s+[12]\s+برنده)$"""
+    )
     private val xbetTotalSelectionRegex = Regex(
         """^(?:(?:[Tt][OoUu]|Total\s+Over|Total\s+Under|Over|Under)\s*\(?\d+(?:\.\d+)?\)?|\d+(?:\.\d+)?\s*[OoUu]|Even|Odd)$""",
         RegexOption.IGNORE_CASE
+    )
+    private val persianTotalSelectionRegex = Regex(
+        """^(?:(?:بیشتر|کمتر)\s+از\s*\(\d+(?:\.\d+)?\)(?:\s*است)?|زوج|فرد)$"""
+    )
+    private val persianComboSelectionRegex = Regex(
+        """^برد\s+تیم\s+[12]\s+و\s+مجموع\s+(?:بیشتر|کمتر)\s+از\s*\(\d+(?:\.\d+)?\)(?:\s*[-–]\s*(?:بله|خیر))?$"""
     )
     private val standaloneOddsNumberRegex = Regex("""^\d{1,3}(?:\.\d{1,3})?$""")
     private val xbetCombinedSelectionOddsRegex = Regex(
@@ -83,24 +99,61 @@ class MatchScreenParser @Inject constructor() {
         "share", "more options", "statistics", "stats", "broadcast", "video", "live", "settings",
         "search", "filter", "markets", "all markets", "popular", "bet slip", "history", "menu",
         "regular time", "full time", "including overtime", "overtime", "1st half", "2nd half",
-        "افزودن به علاقه‌مندی‌ها", "بازگشت", "آمار", "پخش زنده", "ویدیو", "تنظیمات", "جستجو"
+        "افزودن به علاقه‌مندی‌ها", "علاقه مندی های شما", "علاقه‌مندی‌های شما",
+        "بازگشت", "آمار", "پخش زنده", "ویدیو", "تنظیمات", "جستجو",
+        "همه بازارها", "بازیکنان", "محبوب ها", "محبوب‌ها", "بازارهای آسیایی",
+        "نتیجه + مجموع", "تیم برنده", "نتیجه در زمان اصلی", "دابل شانس",
+        "شا مل وقت اضافه", "شامل وقت اضافه", "مشهور", "برگه شرط", "تاریخچه", "منو"
     )
     private val webChromeNavTokens = setOf(
         "1xbet", "log in", "login", "sign in", "registration", "register", "deposit",
         "bet slip", "betslip", "favorites", "favourites", "history", "menu", "search",
         "sports", "esports", "casino", "promo", "home", "live", "top", "more",
         "settings", "download app", "open in app", "all markets", "popular",
-        "ورود", "ثبت نام", "ثبت‌نام", "واریز", "منو", "جستجو", "علاقه‌مندی‌ها", "تاریخچه"
+        "ورود", "ثبت نام", "ثبت‌نام", "واریز", "منو", "جستجو", "علاقه‌مندی‌ها",
+        "علاقه مندی های شما", "تاریخچه", "مشهور", "برگه شرط", "همه بازارها",
+        "بازیکنان", "محبوب ها", "محبوب‌ها", "بازارهای آسیایی"
+    )
+    private val filterChipTokens = setOf(
+        "همه بازارها", "بازیکنان", "محبوب ها", "محبوب‌ها", "مجموع", "هندیکپ",
+        "نتیجه + مجموع", "بازارهای آسیایی", "امتیازات", "all markets", "popular", "total", "handicap", "players"
     )
 
     fun parse(
         snapshot: ScreenSnapshot,
         rules: ParserRuleConfig = ParserRuleConfig.default()
     ): ParsedScreenResult {
-        val lines = snapshot.readableLines()
+        val lines = snapshot.readableLines().map { PersianTextNormalizer.stripBidiControlChars(it) }
         val rawText = lines.joinToString("\n")
         val labeledPairs = labelValueExtractor.extractLabeledPairs(snapshot.rootNode, snapshot.isRtlHint)
         val extractedNumbers = labelValueExtractor.extractAllNumbers(lines)
+
+        // Skip transient bet-slip / login bottom sheets so they never corrupt live match state or emit bogus odds
+        if (isBetSlipOrAuthPopup(lines)) {
+            return ParsedScreenResult(
+                packageName = snapshot.packageName,
+                homeTeamName = null,
+                awayTeamName = null,
+                title = null,
+                sourceMatchId = null,
+                homeScore = null,
+                awayScore = null,
+                quarter = QuarterSegment.UNKNOWN,
+                activeMarketQuarter = null,
+                status = MatchStatus.UNKNOWN,
+                sourceReportedDate = null,
+                sourceReportedClock = null,
+                matchMinute = null,
+                matchSecond = null,
+                explicitQuarterScores = emptyMap(),
+                explicitScoringLines = emptyList(),
+                oddsEntries = emptyList(),
+                visibleMarketHeaders = emptySet(),
+                labeledPairs = labeledPairs,
+                extractedNumbers = extractedNumbers,
+                rawText = rawText
+            )
+        }
 
         val scoreRegex = runCatching { Regex(rules.scoreSeparatorRegex) }
             .getOrElse { Regex("""(\d{1,3})\s*[-:–]\s*(\d{1,3})""") }
@@ -125,16 +178,19 @@ class MatchScreenParser @Inject constructor() {
         for (pair in labeledPairs) {
             val rawLabelTrim = pair.label.trim()
             val rawValueTrim = pair.value.trim()
-            if (detectMarketSectionHeader(rawLabelTrim) != null ||
-                isXbetSelectionToken(rawLabelTrim) ||
-                xbetHandicapSelectionRegex.matches(rawValueTrim) ||
-                xbetTotalSelectionRegex.matches(rawValueTrim) ||
-                extractCombinedXbetSelectionAndOdds(rawLabelTrim) != null ||
-                extractCombinedXbetSelectionAndOdds(rawValueTrim) != null
+            val labelNorm = PersianTextNormalizer.normalizePersianChars(pair.label).lowercase().trim()
+            val isExplicitScorePair = labelNorm == "نتیجه" &&
+                scoreRegex.containsMatchIn(PersianTextNormalizer.normalizeForNumericParsing(rawValueTrim))
+            if (!isExplicitScorePair && (
+                    detectMarketSectionHeader(rawLabelTrim) != null ||
+                        isXbetSelectionToken(rawLabelTrim) ||
+                        isStructuredSelectionWithoutBare12(rawValueTrim) ||
+                        extractCombinedXbetSelectionAndOdds(rawLabelTrim) != null ||
+                        extractCombinedXbetSelectionAndOdds(rawValueTrim) != null
+                    )
             ) {
                 continue
             }
-            val labelNorm = PersianTextNormalizer.normalizePersianChars(pair.label).lowercase().trim()
             val rawValueTrimmed = pair.value.trim()
             val valueTrimmed = if (pair.relationType == LabelValueExtractor.RELATION_RESOURCE_ID_TAG) {
                 labelValueExtractor.parseInlinePair(rawValueTrimmed)?.second?.trim() ?: rawValueTrimmed
@@ -176,6 +232,24 @@ class MatchScreenParser @Inject constructor() {
                     }
                 }
 
+                labelNorm == "clock" || labelNorm == "زمان" || labelNorm == "ساعت" ||
+                    labelNorm == "وقت بازی" || labelNorm == "time" ||
+                    labelNorm.contains("time elapsed") || labelNorm.contains("زمان سپری") -> {
+                    if (sourceClock == null) {
+                        val parsedClock = PersianTextNormalizer.parseSpacedClockMinuteSecond(valueTrimmed)
+                        if (parsedClock != null) {
+                            matchMinute = parsedClock.first
+                            matchSecond = parsedClock.second
+                            sourceClock = "${parsedClock.first.toString().padStart(2, '0')}:${parsedClock.second.toString().padStart(2, '0')}"
+                        }
+                    }
+                    // Collapsed 1xBet header can carry quarter info in the label part: "کوارتر 1ام, (8-9). زمان سپری شده"
+                    if (quarter == QuarterSegment.UNKNOWN) {
+                        val qFromLabel = detectQuarter(pair.label, rules)
+                        if (qFromLabel.isConcreteQuarter()) quarter = qFromLabel
+                    }
+                }
+
                 labelNorm == "quarter" || labelNorm.contains("کوارتر") || labelNorm.contains("ربع") ||
                     labelNorm.contains("quarter") || labelNorm.contains("period") -> {
                     val q = detectQuarter(valueTrimmed, rules)
@@ -190,19 +264,6 @@ class MatchScreenParser @Inject constructor() {
                         }
                     } else if (!labelQuarter.isConcreteQuarter() && q.isConcreteQuarter() && quarter == QuarterSegment.UNKNOWN) {
                         quarter = q
-                    }
-                }
-
-                labelNorm == "clock" || labelNorm == "زمان" || labelNorm == "ساعت" ||
-                    labelNorm == "وقت بازی" || labelNorm == "time" ||
-                    labelNorm.startsWith("time elapsed") || labelNorm.startsWith("زمان سپری") -> {
-                    if (sourceClock == null) {
-                        val parsedClock = PersianTextNormalizer.parseSpacedClockMinuteSecond(valueTrimmed)
-                        if (parsedClock != null) {
-                            matchMinute = parsedClock.first
-                            matchSecond = parsedClock.second
-                            sourceClock = "${parsedClock.first.toString().padStart(2, '0')}:${parsedClock.second.toString().padStart(2, '0')}"
-                        }
                     }
                 }
 
@@ -230,12 +291,15 @@ class MatchScreenParser @Inject constructor() {
         val clockLineIndices = mutableSetOf<Int>()
         for ((idx, line) in lines.withIndex()) {
             val lowerLine = PersianTextNormalizer.normalizePersianChars(line).lowercase().trim()
-            if (lowerLine == "time elapsed:" || lowerLine == "time elapsed" ||
-                lowerLine.startsWith("time elapsed") || lowerLine.startsWith("زمان سپری")
-            ) {
-                val inlineClock = PersianTextNormalizer.parseSpacedClockMinuteSecond(line)
+            val elapsedIdx = lowerLine.indexOf("time elapsed").takeIf { it >= 0 }
+                ?: lowerLine.indexOf("زمان سپری").takeIf { it >= 0 }
+            if (elapsedIdx != null) {
+                val afterKeyword = lowerLine.substring(elapsedIdx)
+                val inlineClock = PersianTextNormalizer.parseSpacedClockMinuteSecond(afterKeyword)
                 if (inlineClock != null) {
-                    clockLineIndices.add(idx)
+                    if (!quarterBreakdownParenRegex.containsMatchIn(PersianTextNormalizer.normalizeForNumericParsing(line))) {
+                        clockLineIndices.add(idx)
+                    }
                     if (sourceClock == null) {
                         matchMinute = inlineClock.first
                         matchSecond = inlineClock.second
@@ -244,11 +308,32 @@ class MatchScreenParser @Inject constructor() {
                 } else if (idx + 1 < lines.size) {
                     val parsedClock = PersianTextNormalizer.parseSpacedClockMinuteSecond(lines[idx + 1])
                     if (parsedClock != null) {
+                        clockLineIndices.add(idx)
                         clockLineIndices.add(idx + 1)
                         if (sourceClock == null) {
                             matchMinute = parsedClock.first
                             matchSecond = parsedClock.second
                             sourceClock = "${parsedClock.first.toString().padStart(2, '0')}:${parsedClock.second.toString().padStart(2, '0')}"
+                        }
+                    } else if (idx + 3 < lines.size) {
+                        // 1xBet split 3-node clock: "06", ":", "00" immediately after "زمان سپری شده:"
+                        val minStr = PersianTextNormalizer.normalizeForNumericParsing(lines[idx + 1]).trim()
+                        val sepStr = lines[idx + 2].trim()
+                        val secStr = PersianTextNormalizer.normalizeForNumericParsing(lines[idx + 3]).trim()
+                        if (sepStr == ":" && Regex("""^\d{1,2}$""").matches(minStr) && Regex("""^\d{2}$""").matches(secStr)) {
+                            val min = minStr.toIntOrNull()
+                            val sec = secStr.toIntOrNull()
+                            if (min != null && sec != null && min in 0..99 && sec in 0..59) {
+                                clockLineIndices.add(idx)
+                                clockLineIndices.add(idx + 1)
+                                clockLineIndices.add(idx + 2)
+                                clockLineIndices.add(idx + 3)
+                                if (sourceClock == null) {
+                                    matchMinute = min
+                                    matchSecond = sec
+                                    sourceClock = "${min.toString().padStart(2, '0')}:${sec.toString().padStart(2, '0')}"
+                                }
+                            }
                         }
                     }
                 }
@@ -383,7 +468,7 @@ class MatchScreenParser @Inject constructor() {
                     .filter { it !in clockLineIndices }
                     .map { lines[it].trim() }
                     .firstOrNull { isLikelyStandaloneTeamName(it, rules, oddsRegex) }
-                val after = ((scoreSpanEnd + 1)..(scoreSpanEnd + 6).coerceAtMost(lines.lastIndex))
+                val after = ((scoreSpanEnd + 1)..(scoreSpanEnd + 7).coerceAtMost(lines.lastIndex))
                     .filter { it !in clockLineIndices }
                     .map { lines[it].trim() }
                     .filter { isLikelyStandaloneTeamName(it, rules, oddsRegex) }
@@ -445,12 +530,13 @@ class MatchScreenParser @Inject constructor() {
 
         // Extract odds entries from LabeledPairs and raw lines, scoped to activeMarketQuarter if a quarter tab is selected
         val oddsQuarter = activeMarketQuarter ?: quarter
-        val oddsEntries = extractOddsEntries(
+        val (oddsEntries, visibleMarketHeaders) = extractOddsEntries(
             labeledPairs = labeledPairs,
             lines = lines,
             rules = rules,
             oddsRegex = oddsRegex,
             activeQuarter = oddsQuarter,
+            hasExplicitSelectedQuarterTab = activeMarketQuarter != null,
             homeTeam = homeTeam,
             awayTeam = awayTeam
         )
@@ -483,6 +569,7 @@ class MatchScreenParser @Inject constructor() {
             explicitQuarterScores = explicitQuarterScores,
             explicitScoringLines = explicitScoringLines,
             oddsEntries = oddsEntries,
+            visibleMarketHeaders = visibleMarketHeaders,
             labeledPairs = labeledPairs,
             extractedNumbers = extractedNumbers,
             rawText = rawText
@@ -495,10 +582,12 @@ class MatchScreenParser @Inject constructor() {
         rules: ParserRuleConfig,
         oddsRegex: Regex,
         activeQuarter: QuarterSegment,
+        hasExplicitSelectedQuarterTab: Boolean,
         homeTeam: String?,
         awayTeam: String?
-    ): List<ParsedOddsEntry> {
+    ): Pair<List<ParsedOddsEntry>, Set<String>> {
         val entries = linkedMapOf<String, ParsedOddsEntry>()
+        val visibleHeaders = linkedSetOf<String>()
         val targetQuarter = if (activeQuarter.isConcreteQuarter()) activeQuarter else QuarterSegment.OVERALL
 
         val homeTeamKey = homeTeam?.let { PersianTextNormalizer.canonicalTeamKey(it) }?.takeIf { it.isNotEmpty() }
@@ -509,8 +598,7 @@ class MatchScreenParser @Inject constructor() {
             val rawValueTrim = pair.value.trim()
             if (detectMarketSectionHeader(rawLabelTrim) != null ||
                 isXbetSelectionToken(rawLabelTrim) ||
-                xbetHandicapSelectionRegex.matches(rawValueTrim) ||
-                xbetTotalSelectionRegex.matches(rawValueTrim) ||
+                isStructuredSelectionWithoutBare12(rawValueTrim) ||
                 extractCombinedXbetSelectionAndOdds(rawLabelTrim) != null ||
                 extractCombinedXbetSelectionAndOdds(rawValueTrim) != null
             ) {
@@ -521,7 +609,7 @@ class MatchScreenParser @Inject constructor() {
             val valueNorm = PersianTextNormalizer.normalizeForNumericParsing(pair.value)
             val oddsMatch = oddsRegex.find(valueNorm) ?: continue
             val numeric = oddsMatch.value.toDoubleOrNull()
-            if (numeric == null || numeric < 1.01 || numeric > 500.0) continue
+            if (numeric == null || numeric < MIN_VALID_ODDS || numeric > MAX_VALID_ODDS) continue
 
             val isOddsTagged = labelNorm.startsWith("odds:") ||
                 rules.oddsMarketKeywords.any { kw ->
@@ -549,6 +637,7 @@ class MatchScreenParser @Inject constructor() {
                     quarter = targetQuarter
                 )
             )
+            visibleHeaders.add(marketName)
         }
 
         // Also inspect lines formatted like "ضریب برنده | میزبان: ۱.۸۵" or "Moneyline Home 1.85"
@@ -560,10 +649,12 @@ class MatchScreenParser @Inject constructor() {
                 continue
             }
             val lineNorm = PersianTextNormalizer.normalizeForNumericParsing(line)
-            if (!isOddsLine(line, rules, oddsRegex)) continue
-            val oddsMatch = oddsRegex.find(lineNorm) ?: continue
+            // Never treat a line/spread number inside parentheses like "(196.5)" or "(-4.5)" as an odds value
+            val lineWithoutParens = lineNorm.replace(Regex("""\([^)]*\)"""), { " ".repeat(it.value.length) })
+            if (!isOddsLine(lineWithoutParens, rules, oddsRegex)) continue
+            val oddsMatch = oddsRegex.find(lineWithoutParens) ?: continue
             val numeric = oddsMatch.value.toDoubleOrNull() ?: continue
-            if (numeric < 1.01 || numeric > 500.0) continue
+            if (numeric < MIN_VALID_ODDS || numeric > MAX_VALID_ODDS) continue
 
             val labelPart = line.substring(0, oddsMatch.range.first).trim().trimEnd(':', '：', '-', '|', '–')
             if (labelPart.isBlank()) continue
@@ -580,72 +671,195 @@ class MatchScreenParser @Inject constructor() {
                     quarter = targetQuarter
                 )
             )
+            visibleHeaders.add(marketName)
         }
 
-        // 1xBet-style section-based odds extraction: Market Header ("Handicap", "1X2", "Total") followed by Selection + Odds lines
+        // 1xBet-style section-based odds extraction: Market Header ("Handicap", "هندیکپ", "مجموع", ...) followed by Selection + Odds lines
         var currentSectionMarket: String? = null
+        var currentSectionQuarter: QuarterSegment = targetQuarter
         var i = 0
         while (i < lines.size) {
             val line = lines[i].trim()
+
+            // In market-filter views (where no quarter tab is selected), 1xBet prints inline quarter headers
+            // ("شا مل وقت اضافه", "کوارتر 1ام", ...) directly before a market section header (and NOT right after another quarter tab).
+            if (!hasExplicitSelectedQuarterTab && i + 1 < lines.size && detectMarketSectionHeader(lines[i + 1].trim()) != null) {
+                val prevIsQuarterTab = i > 0 && detectStandaloneQuarterSectionHeader(lines[i - 1].trim(), rules) != null
+                if (!prevIsQuarterTab) {
+                    val inlineSectionQuarter = detectStandaloneQuarterSectionHeader(line, rules)
+                    if (inlineSectionQuarter != null) {
+                        currentSectionQuarter = inlineSectionQuarter
+                        i += 1
+                        continue
+                    }
+                }
+            }
+
             val detectedHeader = detectMarketSectionHeader(line)
             if (detectedHeader != null) {
-                currentSectionMarket = detectedHeader
+                if (!isPartOfFilterChipBar(lines, i)) {
+                    currentSectionMarket = detectedHeader
+                    visibleHeaders.add(detectedHeader)
+                }
                 i += 1
                 continue
             }
-            if (currentSectionMarket != null) {
-                // Single-node combined button in mobile Chrome WebView (e.g. "1 (-8.5) 2.93", "Over (45.5) 1.85", "W1\n1.29")
-                val combined = extractCombinedXbetSelectionAndOdds(line)
-                if (combined != null) {
-                    val (selPart, oddsRaw, numeric) = combined
-                    val dedupKey = "${currentSectionMarket.lowercase()}::${selPart.lowercase()}::${targetQuarter.name}"
+
+            // Single-node combined button in mobile Chrome WebView (e.g. "1 (-8.5) 2.93", "Over (45.5) 1.85", "W1\n1.29")
+            val combined = extractCombinedXbetSelectionAndOdds(line)
+            if (combined != null) {
+                val (selPart, oddsRaw, numeric) = combined
+                val effectiveMarket = resolveMarketForSelection(selPart, currentSectionMarket)
+                if (effectiveMarket != null) {
+                    val dedupKey = "${effectiveMarket.lowercase()}::${selPart.lowercase()}::${currentSectionQuarter.name}"
                     entries.putIfAbsent(
                         dedupKey,
                         ParsedOddsEntry(
-                            marketName = currentSectionMarket,
+                            marketName = effectiveMarket,
                             selectionName = selPart,
                             oddsValueRaw = oddsRaw,
                             oddsValueNumeric = numeric,
-                            quarter = targetQuarter
+                            quarter = currentSectionQuarter
                         )
                     )
                     i += 1
                     continue
                 }
             }
-            if (currentSectionMarket != null && i + 1 < lines.size) {
+
+            if (i + 1 < lines.size) {
                 val nextLine = lines[i + 1].trim()
                 val nextNorm = PersianTextNormalizer.normalizeForNumericParsing(nextLine).trim()
                 val isXbetSelection = isXbetSelectionToken(line)
                 if (isXbetSelection && standaloneOddsNumberRegex.matches(nextNorm)) {
                     val numeric = nextNorm.toDoubleOrNull()
-                    if (numeric != null && numeric in 1.01..500.0) {
-                        val dedupKey = "${currentSectionMarket.lowercase()}::${line.lowercase()}::${targetQuarter.name}"
-                        entries.putIfAbsent(
-                            dedupKey,
-                            ParsedOddsEntry(
-                                marketName = currentSectionMarket,
-                                selectionName = line,
-                                oddsValueRaw = nextLine,
-                                oddsValueNumeric = numeric,
-                                quarter = targetQuarter
+                    if (numeric != null && numeric in MIN_VALID_ODDS..MAX_VALID_ODDS) {
+                        val effectiveMarket = resolveMarketForSelection(line, currentSectionMarket)
+                        if (effectiveMarket != null) {
+                            val dedupKey = "${effectiveMarket.lowercase()}::${line.lowercase()}::${currentSectionQuarter.name}"
+                            entries.putIfAbsent(
+                                dedupKey,
+                                ParsedOddsEntry(
+                                    marketName = effectiveMarket,
+                                    selectionName = line,
+                                    oddsValueRaw = nextLine,
+                                    oddsValueNumeric = numeric,
+                                    quarter = currentSectionQuarter
+                                )
                             )
-                        )
-                        i += 2
-                        continue
+                            i += 2
+                            continue
+                        }
                     }
                 }
             }
             i += 1
         }
 
-        return entries.values.toList()
+        return entries.values.toList() to visibleHeaders
     }
 
-    private fun isXbetSelectionToken(text: String): Boolean =
-        xbetHandicapSelectionRegex.matches(text) ||
-            xbet1x2SelectionRegex.matches(text) ||
-            xbetTotalSelectionRegex.matches(text)
+    private fun isPartOfFilterChipBar(lines: List<String>, index: Int): Boolean {
+        val prevWindow = ((index - 5).coerceAtLeast(0) until index)
+            .map { PersianTextNormalizer.normalizePersianChars(lines[it]).lowercase().trim() }
+        val nextLine = lines.getOrNull(index + 1)
+            ?.let { PersianTextNormalizer.normalizePersianChars(it).lowercase().trim() }
+        val prevHasAnchorChip = prevWindow.any {
+            it == "همه بازارها" || it == "بازیکنان" || it == "محبوب ها" || it == "محبوب‌ها" ||
+                it == "all markets" || it == "popular"
+        }
+        val nextIsChipOrQuarterTab = nextLine != null && (
+            nextLine in filterChipTokens ||
+                nextLine == "شا مل وقت اضافه" || nextLine == "شامل وقت اضافه" ||
+                nextLine == "including overtime" || nextLine == "regular time" ||
+                nextLine.startsWith("کوارتر ")
+            )
+        return (prevHasAnchorChip && nextIsChipOrQuarterTab) ||
+            (nextLine != null && nextLine in setOf("نتیجه + مجموع", "بازارهای آسیایی", "هندیکپ", "مجموع", "handicap", "total") &&
+                prevWindow.any { it in filterChipTokens })
+    }
+
+    private fun resolveMarketForSelection(selectionRaw: String, currentSectionMarket: String?): String? {
+        val norm = PersianTextNormalizer.normalizeForNumericParsing(selectionRaw).trim()
+        return when {
+            persianHandicapSelectionRegex.matches(norm) -> "هندیکپ"
+            xbetHandicapSelectionRegex.matches(norm) -> "Handicap"
+            persianComboSelectionRegex.matches(norm) -> {
+                when {
+                    currentSectionMarket != null && currentSectionMarket.contains("نتیجه + مجموع") -> currentSectionMarket
+                    norm.startsWith("برد تیم 1") -> "1، نتیجه + مجموع"
+                    norm.startsWith("برد تیم 2") -> "2، نتیجه + مجموع"
+                    else -> "نتیجه + مجموع"
+                }
+            }
+            persianTotalSelectionRegex.matches(norm) -> {
+                if (currentSectionMarket == "مجموع تیم 1" || currentSectionMarket == "مجموع تیم 2" || currentSectionMarket == "زوج و فرد") {
+                    currentSectionMarket
+                } else if (norm == "زوج" || norm == "فرد") {
+                    "زوج و فرد"
+                } else {
+                    "مجموع"
+                }
+            }
+            xbetTotalSelectionRegex.matches(norm) -> {
+                if (currentSectionMarket == "Total 1" || currentSectionMarket == "Total 2" || currentSectionMarket == "Even/Odd") {
+                    currentSectionMarket
+                } else if (norm.equals("even", ignoreCase = true) || norm.equals("odd", ignoreCase = true)) {
+                    "Even/Odd"
+                } else {
+                    "Total"
+                }
+            }
+            persianDoubleChanceSelectionRegex.matches(norm) -> "دابل شانس"
+            persianOutcomeSelectionRegex.matches(norm) -> {
+                if (currentSectionMarket in setOf("تیم برنده", "نتیجه در زمان اصلی", "نتیجه")) {
+                    currentSectionMarket
+                } else {
+                    "نتیجه"
+                }
+            }
+            xbet1x2SelectionRegex.matches(norm) -> {
+                if (currentSectionMarket == "1X2" || currentSectionMarket == "Double Chance") {
+                    currentSectionMarket
+                } else if (norm.lowercase() in setOf("1x", "2x", "12")) {
+                    "Double Chance"
+                } else {
+                    "1X2"
+                }
+            }
+            else -> currentSectionMarket
+        }
+    }
+
+    private fun isBetSlipOrAuthPopup(lines: List<String>): Boolean =
+        lines.any { line ->
+            val norm = PersianTextNormalizer.normalizePersianChars(line).lowercase().trim()
+            norm.contains("به برگه شرط بندی اضافه کنید") ||
+                norm.contains("به برگه شرط‌بندی اضافه کنید") ||
+                norm.contains("وارد شوید یا ثبت نام کنید") ||
+                norm.contains("وارد شوید یا ثبت‌نام کنید") ||
+                norm.contains("add to bet slip") ||
+                norm.contains("place a bet") ||
+                norm.contains("log in or register")
+        }
+
+    private fun isXbetSelectionToken(text: String): Boolean {
+        val norm = PersianTextNormalizer.normalizeForNumericParsing(text).trim()
+        return xbetHandicapSelectionRegex.matches(norm) ||
+            persianHandicapSelectionRegex.matches(norm) ||
+            persianComboSelectionRegex.matches(norm) ||
+            xbet1x2SelectionRegex.matches(norm) ||
+            persianDoubleChanceSelectionRegex.matches(norm) ||
+            persianOutcomeSelectionRegex.matches(norm) ||
+            xbetTotalSelectionRegex.matches(norm) ||
+            persianTotalSelectionRegex.matches(norm)
+    }
+
+    private fun isStructuredSelectionWithoutBare12(text: String): Boolean {
+        val norm = PersianTextNormalizer.normalizeForNumericParsing(text).trim()
+        if (norm == "12") return false
+        return isXbetSelectionToken(norm)
+    }
 
     private fun extractCombinedXbetSelectionAndOdds(text: String): Triple<String, String, Double>? {
         val m = xbetCombinedSelectionOddsRegex.matchEntire(text.trim()) ?: return null
@@ -655,7 +869,7 @@ class MatchScreenParser @Inject constructor() {
         val oddsNorm = PersianTextNormalizer.normalizeForNumericParsing(oddsRaw).trim()
         if (!standaloneOddsNumberRegex.matches(oddsNorm)) return null
         val numeric = oddsNorm.toDoubleOrNull() ?: return null
-        if (numeric !in 1.01..500.0) return null
+        if (numeric !in MIN_VALID_ODDS..MAX_VALID_ODDS) return null
         return Triple(selPart, oddsRaw, numeric)
     }
 
@@ -668,21 +882,43 @@ class MatchScreenParser @Inject constructor() {
             lowerText.contains("xbet.")
 
     private fun detectMarketSectionHeader(line: String): String? {
+        if (isXbetSelectionToken(line)) return null
         val norm = PersianTextNormalizer.normalizePersianChars(line).lowercase().trim()
         return when {
-            norm == "handicap" || norm == "هندیکپ" ||
-                norm.startsWith("handicap (") || norm.startsWith("handicap.") -> "Handicap"
+            norm == "handicap" || norm.startsWith("handicap (") || norm.startsWith("handicap.") -> "Handicap"
+            norm == "هندیکپ" || norm.startsWith("هندیکپ (") -> "هندیکپ"
             norm == "1x2" || norm.startsWith("1x2 (") || norm.startsWith("1x2.") -> "1X2"
-            norm == "total" || norm == "مجموع" || norm == "مجموع امتیازات" ||
-                norm.startsWith("total (") || norm.startsWith("total.") -> "Total"
+            norm == "تیم برنده" -> "تیم برنده"
+            norm == "نتیجه در زمان اصلی" -> "نتیجه در زمان اصلی"
+            norm == "نتیجه" -> "نتیجه"
+            norm == "دابل شانس" || norm == "شانس دو برابر" -> "دابل شانس"
+            norm == "double chance" -> "Double Chance"
+            norm == "total" || norm.startsWith("total (") || norm.startsWith("total.") -> "Total"
+            norm == "مجموع" || norm == "مجموع امتیازات" || norm.startsWith("مجموع (") -> "مجموع"
+            norm == "مجموع تیم 1" || norm == "مجموع انفرادی 1" || norm.startsWith("مجموع تیم 1 (") -> "مجموع تیم 1"
+            norm == "مجموع تیم 2" || norm == "مجموع انفرادی 2" || norm.startsWith("مجموع تیم 2 (") -> "مجموع تیم 2"
+            norm == "1، نتیجه + مجموع" || norm == "1, نتیجه + مجموع" -> "1، نتیجه + مجموع"
+            norm == "2، نتیجه + مجموع" || norm == "2, نتیجه + مجموع" -> "2، نتیجه + مجموع"
+            norm == "نتیجه + مجموع" -> "نتیجه + مجموع"
             norm == "total 1" || norm == "team 1 total" || norm == "individual total 1" ||
                 norm.startsWith("individual total 1") || norm.startsWith("total 1 (") -> "Total 1"
             norm == "total 2" || norm == "team 2 total" || norm == "individual total 2" ||
                 norm.startsWith("individual total 2") || norm.startsWith("total 2 (") -> "Total 2"
-            norm == "even/odd" || norm == "total even/odd" || norm == "زوج و فرد" -> "Even/Odd"
-            norm == "double chance" || norm == "شانس دو برابر" -> "Double Chance"
+            norm == "even/odd" || norm == "total even/odd" -> "Even/Odd"
+            norm == "زوج و فرد" -> "زوج و فرد"
             else -> null
         }
+    }
+
+    private fun detectStandaloneQuarterSectionHeader(text: String, rules: ParserRuleConfig): QuarterSegment? {
+        val norm = PersianTextNormalizer.normalizePersianChars(text).lowercase().trim()
+        if (norm == "regular time" || norm == "full time" || norm == "including overtime" ||
+            norm == "کلی" || norm == "شامل وقت اضافه" || norm == "شا مل وقت اضافه"
+        ) {
+            return QuarterSegment.OVERALL
+        }
+        val q = detectQuarter(text, rules)
+        return if (q.isConcreteQuarter() && text.length <= 28) q else null
     }
 
     private fun detectSelectedMarketQuarterTab(
@@ -695,7 +931,9 @@ class MatchScreenParser @Inject constructor() {
             val q = detectQuarter(text, rules)
             if (q.isConcreteQuarter()) return q
             val norm = PersianTextNormalizer.normalizePersianChars(text).lowercase().trim()
-            if (norm == "regular time" || norm == "full time" || norm == "including overtime" || norm == "کلی") {
+            if (norm == "regular time" || norm == "full time" || norm == "including overtime" ||
+                norm == "کلی" || norm == "شامل وقت اضافه" || norm == "شا مل وقت اضافه"
+            ) {
                 return QuarterSegment.OVERALL
             }
         }
@@ -763,7 +1001,10 @@ class MatchScreenParser @Inject constructor() {
         if (norm.contains("including overtime") || norm.startsWith("time elapsed") ||
             norm.startsWith("all markets") || norm == "popular" || norm == "total" || norm == "handicap" ||
             norm == "1x2" || norm.startsWith("basketball.") || norm.startsWith("overtime") ||
-            norm.startsWith("زمان سپری")
+            norm.startsWith("زمان سپری") || norm.contains("شامل وقت اضافه") || norm.contains("شا مل وقت اضافه") ||
+            norm.startsWith("بسکتبال.") || norm.startsWith("فوتبال.") || norm.startsWith("والیبال.") ||
+            norm.startsWith("تنیس.") || norm.startsWith("هاکی.") ||
+            Regex("""^\d+[×x]\d+""").containsMatchIn(norm)
         ) {
             return false
         }
@@ -978,4 +1219,9 @@ class MatchScreenParser @Inject constructor() {
 
     private fun isPureNumeric(norm: String): Boolean =
         Regex("""^[+\-]?\d+(?:[.,:/]\d+)*(?:\s*[%٪])?$""").matches(norm.trim())
+
+    companion object {
+        private const val MIN_VALID_ODDS = 1.001
+        private const val MAX_VALID_ODDS = 500.0
+    }
 }

@@ -100,16 +100,99 @@ class SequentialMatchTracker @Inject constructor(
         if (!parsed.hasIdentifiableTeams) {
             val currentMatchId = activeMatchId
             val activeState = currentMatchId?.let { matchStates[it] }
+            val prevQuarter = activeState?.lastKnownQuarter ?: QuarterSegment.UNKNOWN
             val resolvedQuarter = if (parsed.quarter != QuarterSegment.UNKNOWN) {
                 parsed.quarter
             } else {
-                activeState?.lastKnownQuarter ?: QuarterSegment.UNKNOWN
+                prevQuarter
             }
 
+            var scoringCount = 0
             var oddsCount = 0
-            if (currentMatchId != null && activeState != null && parsed.oddsEntries.isNotEmpty()) {
+            var resultingMatch = activeState?.match
+
+            val isCollapsedActiveMatchScreen = currentMatchId != null &&
+                activeState != null &&
+                parsed.homeScore != null &&
+                parsed.awayScore != null &&
+                (
+                    parsed.sourceReportedClock != null ||
+                        parsed.activeMarketQuarter != null ||
+                        parsed.oddsEntries.isNotEmpty() ||
+                        parsed.explicitQuarterScores.isNotEmpty()
+                    )
+
+            if (isCollapsedActiveMatchScreen && currentMatchId != null && activeState != null) {
+                val mergedStatus = when {
+                    parsed.status == MatchStatus.FINISHED -> MatchStatus.FINISHED
+                    activeState.match.status == MatchStatus.FINISHED -> MatchStatus.FINISHED
+                    parsed.status == MatchStatus.IN_PROGRESS -> MatchStatus.IN_PROGRESS
+                    else -> activeState.match.status
+                }
+                val mergedHomeScore = parsed.homeScore ?: activeState.match.homeScore
+                val mergedAwayScore = parsed.awayScore ?: activeState.match.awayScore
+                val mergedClock = parsed.sourceReportedClock ?: activeState.match.sourceReportedClock
+                val mergedDate = parsed.sourceReportedDate ?: activeState.match.sourceReportedDate
+
+                val updatedMatch = activeState.match.copy(
+                    status = mergedStatus,
+                    currentQuarter = resolvedQuarter,
+                    homeScore = mergedHomeScore,
+                    awayScore = mergedAwayScore,
+                    sourceReportedDate = mergedDate,
+                    sourceReportedClock = mergedClock,
+                    lastObservedWallMs = now.wallMs,
+                    lastObservedWallIso = now.wallIso,
+                    lastObservedMonoNs = now.monoNs,
+                    endedWallMs = if (mergedStatus == MatchStatus.FINISHED) activeState.match.endedWallMs ?: now.wallMs else activeState.match.endedWallMs,
+                    endedWallIso = if (mergedStatus == MatchStatus.FINISHED) activeState.match.endedWallIso ?: now.wallIso else activeState.match.endedWallIso,
+                    endedMonoNs = if (mergedStatus == MatchStatus.FINISHED) activeState.match.endedMonoNs ?: now.monoNs else activeState.match.endedMonoNs
+                )
+                matchRepository.upsertMatch(updatedMatch)
+                updateQuarterSummaries(
+                    matchId = currentMatchId,
+                    prevQuarter = prevQuarter,
+                    resolvedQuarter = resolvedQuarter,
+                    isFinished = mergedStatus == MatchStatus.FINISHED,
+                    explicitQuarterScores = parsed.explicitQuarterScores,
+                    now = now
+                )
+                scoringCount = recordScoringEvents(
+                    matchId = currentMatchId,
+                    sessionId = sessionId,
+                    state = activeState,
+                    updatedMatch = updatedMatch,
+                    parsed = parsed,
+                    resolvedQuarter = resolvedQuarter,
+                    now = now
+                )
+                if (parsed.oddsEntries.isNotEmpty()) {
+                    val scoreSnapshot = formatScoreClockContext(
+                        clock = mergedClock ?: mergedDate,
+                        homeScore = mergedHomeScore,
+                        awayScore = mergedAwayScore
+                    )
+                    oddsCount = recordOddsEntries(
+                        matchId = currentMatchId,
+                        sessionId = sessionId,
+                        state = activeState,
+                        entries = parsed.oddsEntries,
+                        resolvedQuarter = resolvedQuarter,
+                        now = now,
+                        sourceReportedTime = scoreSnapshot,
+                        allowRemovalDetection = false,
+                        visibleMarketHeaders = emptySet()
+                    )
+                }
+                activeState.match = updatedMatch
+                if (parsed.homeScore != null) activeState.lastKnownHomeScore = parsed.homeScore
+                if (parsed.awayScore != null) activeState.lastKnownAwayScore = parsed.awayScore
+                activeState.lastKnownQuarter = resolvedQuarter
+                stateController.updateActiveMatch(updatedMatch)
+                resultingMatch = updatedMatch
+            } else if (currentMatchId != null && activeState != null && parsed.oddsEntries.isNotEmpty()) {
                 val scoreSnapshot = formatScoreClockContext(
-                    clock = parsed.sourceReportedClock ?: parsed.sourceReportedDate,
+                    clock = parsed.sourceReportedClock ?: activeState.match.sourceReportedClock ?: parsed.sourceReportedDate,
                     homeScore = parsed.homeScore ?: activeState.lastKnownHomeScore,
                     awayScore = parsed.awayScore ?: activeState.lastKnownAwayScore
                 )
@@ -120,7 +203,9 @@ class SequentialMatchTracker @Inject constructor(
                     entries = parsed.oddsEntries,
                     resolvedQuarter = resolvedQuarter,
                     now = now,
-                    sourceReportedTime = scoreSnapshot
+                    sourceReportedTime = scoreSnapshot,
+                    allowRemovalDetection = false,
+                    visibleMarketHeaders = emptySet()
                 )
             }
 
@@ -142,8 +227,8 @@ class SequentialMatchTracker @Inject constructor(
                 )
             )
             return@withLock IngestionResult(
-                matchRecord = activeState?.match,
-                recordedScoringEvents = 0,
+                matchRecord = resultingMatch,
+                recordedScoringEvents = scoringCount,
                 recordedOddsChanges = oddsCount,
                 observationId = obsId
             )
@@ -259,7 +344,9 @@ class SequentialMatchTracker @Inject constructor(
             entries = parsed.oddsEntries,
             resolvedQuarter = resolvedQuarter,
             now = now,
-            sourceReportedTime = scoreClockContext
+            sourceReportedTime = scoreClockContext,
+            allowRemovalDetection = true,
+            visibleMarketHeaders = parsed.visibleMarketHeaders
         )
 
         // Update state cache after event detection
@@ -597,7 +684,9 @@ class SequentialMatchTracker @Inject constructor(
         entries: List<ParsedOddsEntry>,
         resolvedQuarter: QuarterSegment,
         now: TimeSnapshot,
-        sourceReportedTime: String?
+        sourceReportedTime: String?,
+        allowRemovalDetection: Boolean,
+        visibleMarketHeaders: Set<String>
     ): Int {
         var recorded = 0
         val currentByScope = linkedMapOf<Pair<QuarterSegment, String>, MutableSet<String>>()
@@ -648,46 +737,50 @@ class SequentialMatchTracker @Inject constructor(
             }
         }
 
-        // Track dynamic option removals within each market that is visibly displayed in this snapshot
-        for ((scopeKey, currentSelections) in currentByScope) {
-            val previousSelections = state.activeMarketSelections[scopeKey]
-            if (previousSelections != null) {
-                val removedSelections = previousSelections - currentSelections
-                for (removed in removedSelections) {
-                    val latest = matchRepository.getLatestOddsForOption(
-                        matchId = matchId,
-                        quarter = scopeKey.first,
-                        marketName = scopeKey.second,
-                        selectionName = removed
-                    )
-                    if (latest != null && latest.oddsValueRaw != OPTION_REMOVED_TOKEN) {
-                        val seq = state.nextOddsSequence++
-                        val removalRecord = OddsHistoryRecord(
-                            oddsId = UUID.randomUUID().toString(),
+        // Track dynamic option removals ONLY when the match header is uncollapsed and the market's own header is visible
+        // so scrolling through long Total/Handicap lists never falsely marks off-screen rows as REMOVED.
+        if (allowRemovalDetection) {
+            for ((scopeKey, currentSelections) in currentByScope) {
+                if (scopeKey.second !in visibleMarketHeaders) continue
+                val previousSelections = state.activeMarketSelections[scopeKey]
+                if (previousSelections != null) {
+                    val removedSelections = previousSelections - currentSelections
+                    for (removed in removedSelections) {
+                        val latest = matchRepository.getLatestOddsForOption(
                             matchId = matchId,
-                            sessionId = sessionId,
                             quarter = scopeKey.first,
                             marketName = scopeKey.second,
-                            selectionName = removed,
-                            oddsValueRaw = OPTION_REMOVED_TOKEN,
-                            oddsValueNumeric = null,
-                            previousOddsRaw = latest.oddsValueRaw,
-                            previousOddsNumeric = latest.oddsValueNumeric,
-                            newOddsRaw = OPTION_REMOVED_TOKEN,
-                            newOddsNumeric = null,
-                            sequenceIndex = seq,
-                            observedWallMs = now.wallMs,
-                            observedWallIso = now.wallIso,
-                            observedMonoNs = now.monoNs,
-                            sourceReportedTime = sourceReportedTime
+                            selectionName = removed
                         )
-                        if (matchRepository.appendOddsIfChanged(removalRecord)) {
-                            recorded += 1
+                        if (latest != null && latest.oddsValueRaw != OPTION_REMOVED_TOKEN) {
+                            val seq = state.nextOddsSequence++
+                            val removalRecord = OddsHistoryRecord(
+                                oddsId = UUID.randomUUID().toString(),
+                                matchId = matchId,
+                                sessionId = sessionId,
+                                quarter = scopeKey.first,
+                                marketName = scopeKey.second,
+                                selectionName = removed,
+                                oddsValueRaw = OPTION_REMOVED_TOKEN,
+                                oddsValueNumeric = null,
+                                previousOddsRaw = latest.oddsValueRaw,
+                                previousOddsNumeric = latest.oddsValueNumeric,
+                                newOddsRaw = OPTION_REMOVED_TOKEN,
+                                newOddsNumeric = null,
+                                sequenceIndex = seq,
+                                observedWallMs = now.wallMs,
+                                observedWallIso = now.wallIso,
+                                observedMonoNs = now.monoNs,
+                                sourceReportedTime = sourceReportedTime
+                            )
+                            if (matchRepository.appendOddsIfChanged(removalRecord)) {
+                                recorded += 1
+                            }
                         }
                     }
                 }
+                state.activeMarketSelections[scopeKey] = currentSelections.toMutableSet()
             }
-            state.activeMarketSelections[scopeKey] = currentSelections.toMutableSet()
         }
 
         return recorded

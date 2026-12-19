@@ -1,6 +1,7 @@
 package com.matchmonitor.core.model
 
 object PersianTextNormalizer {
+    private val bidiControlCharsRegex = Regex("[\u200E\u200F\u202A-\u202E\u2066-\u2069]")
     private val zeroWidthAndTatweelRegex = Regex("[\u200B\u200C\u200D\uFEFF\u0640]")
     private val multiSpaceRegex = Regex("\\s+")
     private val integerRegex = Regex("""(?<![.\d])-?\d+(?![.\d])""")
@@ -11,10 +12,14 @@ object PersianTextNormalizer {
     private val clockRegex = Regex("""(?<!\d)(\d{1,2}):(\d{2})(?!\d)""")
     private val spacedClockRegex = Regex("""(?<!\d)(\d{1,2})\s*:\s*(\d{2})(?!\d)""")
 
+    fun stripBidiControlChars(input: String): String =
+        if (input.isEmpty()) input else input.replace(bidiControlCharsRegex, "")
+
     fun normalizeDigits(input: String): String {
         if (input.isEmpty()) return input
-        val sb = StringBuilder(input.length)
-        for (ch in input) {
+        val cleaned = stripBidiControlChars(input)
+        val sb = StringBuilder(cleaned.length)
+        for (ch in cleaned) {
             sb.append(
                 when (ch) {
                     in '۰'..'۹' -> ('0'.code + (ch.code - '۰'.code)).toChar()
@@ -28,8 +33,9 @@ object PersianTextNormalizer {
 
     fun normalizePersianChars(input: String): String {
         if (input.isEmpty()) return input
-        val sb = StringBuilder(input.length)
-        for (ch in input) {
+        val cleaned = stripBidiControlChars(input)
+        val sb = StringBuilder(cleaned.length)
+        for (ch in cleaned) {
             sb.append(
                 when (ch) {
                     '\u064A', '\u0649' -> '\u06CC' // Arabic ي / ى -> Persian ی

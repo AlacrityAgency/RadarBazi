@@ -6,6 +6,8 @@ import com.matchmonitor.core.ai.analytics.MatchAnalyticsCalculator
 import com.matchmonitor.core.ai.analytics.MatchAnalyticsReport
 import com.matchmonitor.core.ai.analytics.ScorerSummary
 import com.matchmonitor.core.model.IntervalPrecision
+import com.matchmonitor.core.model.PairedMarketTableBuilder
+import com.matchmonitor.core.model.PairedTableLayout
 import com.matchmonitor.core.model.QuarterSegment
 import java.util.Locale
 
@@ -78,13 +80,45 @@ internal object AnalyticsDigestFormatter {
             }
 
             if (report.chronologicalOddsChanges.isNotEmpty()) {
+                val pairedTables = PairedMarketTableBuilder.buildTables(
+                    records = report.chronologicalOddsChanges.map { it.odds },
+                    homeTeamName = m.homeTeamName,
+                    awayTeamName = m.awayTeamName,
+                    groupByQuarter = true
+                )
+                if (pairedTables.isNotEmpty()) {
+                    sb.appendLine("- جداول ۲ستونه متغیرها و ضرایب به تفکیک کوارتر و سمت:")
+                    for (t in pairedTables) {
+                        if (t.layout == PairedTableLayout.TWO_COLUMN_PAIRED) {
+                            sb.appendLine(
+                                "  * [${t.quarter.toPersianLabel()}] جدول ${t.marketName}: ${t.sideOneHeader} (${t.sideOneOptionCount} متغیر، ${t.sideOneTotalRecords} ثبت) | ${t.sideTwoHeader} (${t.sideTwoOptionCount} متغیر، ${t.sideTwoTotalRecords} ثبت)"
+                            )
+                            for (row in t.pairedRows) {
+                                val leftStr = row.sideOne?.let {
+                                    "${it.selectionName}=${it.latestOddsRaw} (ثبت=${it.totalRecords}، تغییر=${it.valueChangeCount}، شروع=${it.firstOddsRaw})"
+                                } ?: "—"
+                                val rightStr = row.sideTwo?.let {
+                                    "${it.selectionName}=${it.latestOddsRaw} (ثبت=${it.totalRecords}، تغییر=${it.valueChangeCount}، شروع=${it.firstOddsRaw})"
+                                } ?: "—"
+                                sb.appendLine("    ردیف ${row.rowIndex}: $leftStr  ||  $rightStr")
+                            }
+                        } else {
+                            val itemsStr = t.flatOutcomes.joinToString(" | ") {
+                                "${it.selectionName}=${it.latestOddsRaw} (ثبت=${it.totalRecords}، تغییر=${it.valueChangeCount})"
+                            }
+                            sb.appendLine("  * [${t.quarter.toPersianLabel()}] ${t.marketName}: $itemsStr")
+                        }
+                    }
+                }
+
                 sb.appendLine("- تاریخچه زمانی تغییرات ضرایب:")
                 report.chronologicalOddsChanges.forEachIndexed { idx, oc ->
                     val prev = oc.odds.previousOddsRaw ?: UNKNOWN
                     val deltaStr = oc.numericDelta?.let { formatSignedDouble(it) } ?: UNKNOWN
                     val sameOptInterval = formatInterval(oc.intervalSincePrevSameOptionMs, oc.intervalSincePrevSameOptionPrecision)
+                    val scoreCtx = oc.odds.sourceReportedTime ?: UNKNOWN
                     sb.appendLine(
-                        "  ${idx + 1}. [${oc.odds.quarter.toPersianLabel()}] ${oc.odds.marketName}/${oc.odds.selectionName}: $prev -> ${oc.odds.newOddsRaw} (تغییر=$deltaStr, فاصله‌گزینه=$sameOptInterval, زمان=${oc.odds.observedWallIso})"
+                        "  ${idx + 1}. [${oc.odds.quarter.toPersianLabel()}] ${oc.odds.marketName}/${oc.odds.selectionName}: $prev -> ${oc.odds.newOddsRaw} (تغییر=$deltaStr, بازی=$scoreCtx, فاصله‌گزینه=$sameOptInterval, زمان=${oc.odds.observedWallIso})"
                     )
                 }
             } else {
@@ -122,6 +156,22 @@ internal object AnalyticsDigestFormatter {
                 "- خلاصه فواصل: $intervalSummary | تغییرات ضریب: ${report.chronologicalOddsChanges.size} | همبستگی امتیاز-ضریب: ${report.scoringOddsCorrelations.sumOf { it.correlatedOdds.size }}"
             )
             if (report.chronologicalOddsChanges.isNotEmpty()) {
+                val pairedTables = PairedMarketTableBuilder.buildTables(
+                    records = report.chronologicalOddsChanges.map { it.odds },
+                    homeTeamName = m.homeTeamName,
+                    awayTeamName = m.awayTeamName,
+                    groupByQuarter = true
+                )
+                if (pairedTables.isNotEmpty()) {
+                    val summaryLine = pairedTables.joinToString(" ; ") { t ->
+                        if (t.layout == PairedTableLayout.TWO_COLUMN_PAIRED) {
+                            "[${t.quarter.toPersianLabel()}] ${t.marketName}: سمت۱=${t.sideOneOptionCount}متغیر/${t.sideOneTotalRecords}ثبت، سمت۲=${t.sideTwoOptionCount}متغیر/${t.sideTwoTotalRecords}ثبت"
+                        } else {
+                            "[${t.quarter.toPersianLabel()}] ${t.marketName}: ${t.sideOneOptionCount}گزینه/${t.sideOneTotalRecords}ثبت"
+                        }
+                    }
+                    sb.appendLine("- خلاصه جداول ضرایب: $summaryLine")
+                }
                 val firstOdds = report.chronologicalOddsChanges.first()
                 val lastOdds = report.chronologicalOddsChanges.last()
                 sb.appendLine(
