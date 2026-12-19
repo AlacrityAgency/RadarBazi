@@ -77,6 +77,14 @@ class MatchScreenParser @Inject constructor() {
         """^(.+?)\s+([0-9\u06F0-\u06F9\u0660-\u0669]{1,3}(?:[.\u066B][0-9\u06F0-\u06F9\u0660-\u0669]{1,3})?)$""",
         RegexOption.DOT_MATCHES_ALL
     )
+    private val dashTeamsRegex = Regex("""^(.{2,40}?)\s+[-–—]\s+(.{2,40})$""")
+    private val genericUiTokens = setOf(
+        "add to favorites", "favorites", "favourites", "notifications", "back", "navigate up",
+        "share", "more options", "statistics", "stats", "broadcast", "video", "live", "settings",
+        "search", "filter", "markets", "all markets", "popular", "bet slip", "history", "menu",
+        "regular time", "full time", "including overtime", "overtime", "1st half", "2nd half",
+        "افزودن به علاقه‌مندی‌ها", "بازگشت", "آمار", "پخش زنده", "ویدیو", "تنظیمات", "جستجو"
+    )
     private val webChromeNavTokens = setOf(
         "1xbet", "log in", "login", "sign in", "registration", "register", "deposit",
         "bet slip", "betslip", "favorites", "favourites", "history", "menu", "search",
@@ -357,17 +365,52 @@ class MatchScreenParser @Inject constructor() {
                     break
                 }
             }
+            var scoreSpanEnd = scoreLineIdx
+
+            // Split scoreboard (Compose/WebView renders "68" ":" "51" or "68" "51" as separate nodes)
+            if (scoreLineIdx < 0) {
+                val split = findSplitScoreboard(lines, clockLineIndices, rules, oddsRegex)
+                if (split != null) {
+                    if (homeScore == null) homeScore = split.home
+                    if (awayScore == null) awayScore = split.away
+                    scoreLineIdx = split.startIdx
+                    scoreSpanEnd = split.endIdx
+                }
+            }
 
             if ((homeTeam == null || awayTeam == null) && scoreLineIdx >= 0) {
-                val windowStart = (scoreLineIdx - 2).coerceAtLeast(0)
-                val windowEnd = (scoreLineIdx + 4).coerceAtMost(lines.lastIndex)
-                val teamCandidates = (windowStart..windowEnd)
-                    .filter { it != scoreLineIdx && it !in clockLineIndices }
+                val before = ((scoreLineIdx - 1) downTo (scoreLineIdx - 5).coerceAtLeast(0))
+                    .filter { it !in clockLineIndices }
                     .map { lines[it].trim() }
-                    .filter { candidate -> isLikelyStandaloneTeamName(candidate, rules, oddsRegex) }
-                if (teamCandidates.size >= 2) {
-                    if (homeTeam == null) homeTeam = cleanTeamName(teamCandidates[0])
-                    if (awayTeam == null) awayTeam = cleanTeamName(teamCandidates[1])
+                    .firstOrNull { isLikelyStandaloneTeamName(it, rules, oddsRegex) }
+                val after = ((scoreSpanEnd + 1)..(scoreSpanEnd + 6).coerceAtMost(lines.lastIndex))
+                    .filter { it !in clockLineIndices }
+                    .map { lines[it].trim() }
+                    .filter { isLikelyStandaloneTeamName(it, rules, oddsRegex) }
+
+                if (before != null && after.isNotEmpty()) {
+                    if (homeTeam == null) homeTeam = cleanTeamName(before)
+                    if (awayTeam == null) awayTeam = cleanTeamName(after.first())
+                } else if (after.size >= 2) {
+                    // Both names listed after the score (e.g. score header first, names below)
+                    if (homeTeam == null) homeTeam = cleanTeamName(after[0])
+                    if (awayTeam == null) awayTeam = cleanTeamName(after[1])
+                }
+            }
+        }
+
+        // Title-style "Team A - Team B" / "Team A — Team B" fallback (common on 1xBet mobile web)
+        if (homeTeam == null || awayTeam == null) {
+            for (line in lines) {
+                val m = dashTeamsRegex.matchEntire(line.trim()) ?: continue
+                val left = m.groupValues[1].trim()
+                val right = m.groupValues[2].trim()
+                if (isLikelyStandaloneTeamName(left, rules, oddsRegex) &&
+                    isLikelyStandaloneTeamName(right, rules, oddsRegex)
+                ) {
+                    if (homeTeam == null) homeTeam = cleanTeamName(left)
+                    if (awayTeam == null) awayTeam = cleanTeamName(right)
+                    break
                 }
             }
         }
@@ -670,6 +713,41 @@ class MatchScreenParser @Inject constructor() {
         }
     }
 
+    private data class SplitScore(val home: Int, val away: Int, val startIdx: Int, val endIdx: Int)
+
+    private fun findSplitScoreboard(
+        lines: List<String>,
+        clockLineIndices: Set<Int>,
+        rules: ParserRuleConfig,
+        oddsRegex: Regex
+    ): SplitScore? {
+        fun intAt(i: Int): Int? {
+            if (i !in lines.indices || i in clockLineIndices) return null
+            val norm = PersianTextNormalizer.normalizeForNumericParsing(lines[i]).trim()
+            return if (Regex("""^\d{1,3}$""").matches(norm)) norm.toIntOrNull()?.takeIf { it <= 300 } else null
+        }
+        fun isSep(i: Int): Boolean =
+            i in lines.indices && lines[i].trim() in setOf(":", "-", "–", "—")
+        fun teamAt(i: Int): Boolean =
+            i in lines.indices && i !in clockLineIndices &&
+                isLikelyStandaloneTeamName(lines[i].trim(), rules, oddsRegex)
+
+        for (i in lines.indices) {
+            val a = intAt(i) ?: continue
+            // Pattern A: "68" ":" "51"
+            if (isSep(i + 1)) {
+                val b = intAt(i + 2)
+                if (b != null) return SplitScore(a, b, i, i + 2)
+            }
+            // Pattern B: "68" "51" flanked by team names (guards against odds/counters)
+            val b = intAt(i + 1) ?: continue
+            val teamBefore = (1..3).any { teamAt(i - it) }
+            val teamAfter = (2..4).any { teamAt(i + it) }
+            if (teamBefore && teamAfter) return SplitScore(a, b, i, i + 1)
+        }
+        return null
+    }
+
     private fun isLikelyStandaloneTeamName(
         candidate: String,
         rules: ParserRuleConfig,
@@ -679,6 +757,9 @@ class MatchScreenParser @Inject constructor() {
         val norm = PersianTextNormalizer.normalizeForNumericParsing(candidate).lowercase().trim()
         if (isPureNumeric(norm)) return false
         if (norm in webChromeNavTokens || looksLikeBareUrl(norm)) return false
+        if (genericUiTokens.any { norm == it || norm.startsWith("$it ") }) return false
+        if (isXbetSelectionToken(candidate.trim())) return false
+        if (detectMarketSectionHeader(candidate) != null) return false
         if (norm.contains("including overtime") || norm.startsWith("time elapsed") ||
             norm.startsWith("all markets") || norm == "popular" || norm == "total" || norm == "handicap" ||
             norm == "1x2" || norm.startsWith("basketball.") || norm.startsWith("overtime") ||

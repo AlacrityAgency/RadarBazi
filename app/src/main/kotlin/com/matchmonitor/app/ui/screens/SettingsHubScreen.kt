@@ -24,7 +24,8 @@ fun SettingsHubScreen(
     onOpenMonitoringSettings: () -> Unit,
     onOpenScoringEvents: () -> Unit,
     onOpenOddsHistory: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onOpenDiagnostics: () -> Unit = {}
 ) {
     Column(
         modifier = modifier
@@ -34,6 +35,12 @@ fun SettingsHubScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(text = "تنظیمات و گزارش‌های دقیق", style = MaterialTheme.typography.titleLarge)
+
+        SettingsNavCard(
+            title = "عیب‌یابی خواندن صفحه",
+            subtitle = "متن خام خوانده‌شده از 1xBet، نتیجه تشخیص تیم‌ها/امتیاز/ضرایب و ارسال گزارش برای پشتیبانی",
+            onClick = onOpenDiagnostics
+        )
 
         SettingsNavCard(
             title = "تنظیمات حافظه (Live / Archive)",

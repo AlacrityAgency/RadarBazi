@@ -120,6 +120,62 @@ class XbetRealLayoutParserTest {
         assertTrue(defaults.contains("org.betwinner.client"))
     }
 
+    @Test
+    fun `parses split Compose scoreboard nodes with interleaved favorite buttons`() {
+        val root = UiNodeSnapshot(
+            className = "android.widget.FrameLayout",
+            children = listOf(
+                node("Basketball. NBA 2K27. Cyber League. №33", 0, 100),
+                node("Add to favorites", 20, 200),
+                node("New York Knicks (cyber)", 20, 260, right = 340),
+                node("68", 400, 220, right = 470),
+                node(":", 480, 220, right = 500),
+                node("51", 510, 220, right = 580),
+                node("time elapsed", 400, 270, right = 640),
+                node("28:58", 410, 310, right = 630),
+                node("Add to favorites", 700, 200),
+                node("Miami Heat (cyber)", 700, 260, right = 1040)
+            )
+        )
+        val parsed = parser.parse(snapshotOf(root))
+        assertEquals("New York Knicks (cyber)", parsed.homeTeamName)
+        assertEquals("Miami Heat (cyber)", parsed.awayTeamName)
+        assertEquals(68, parsed.homeScore)
+        assertEquals(51, parsed.awayScore)
+        assertEquals("28:58", parsed.sourceReportedClock)
+        assertEquals(QuarterSegment.Q3, parsed.quarter)
+    }
+
+    @Test
+    fun `parses two adjacent score numbers flanked by team names`() {
+        val root = UiNodeSnapshot(
+            className = "android.widget.FrameLayout",
+            children = listOf(
+                node("Los Angeles Lakers", 20, 260, right = 340),
+                node("44", 400, 220, right = 470),
+                node("39", 510, 220, right = 580),
+                node("Boston Celtics", 700, 260, right = 1040)
+            )
+        )
+        val parsed = parser.parse(snapshotOf(root))
+        assertEquals("Los Angeles Lakers", parsed.homeTeamName)
+        assertEquals("Boston Celtics", parsed.awayTeamName)
+        assertEquals(44, parsed.homeScore)
+        assertEquals(39, parsed.awayScore)
+    }
+
+    private fun snapshotOf(root: UiNodeSnapshot) = ScreenSnapshot(
+        packageName = "org.xbet.client1",
+        sourceMethod = ObservationSource.ACCESSIBILITY,
+        observedAt = TimeSnapshot(
+            wallMs = 1_766_000_000_000L,
+            wallIso = "2026-12-19T02:53:00.000Z",
+            monoNs = 987_654_321_000L
+        ),
+        rootNode = root,
+        isRtlHint = false
+    )
+
     private fun node(text: String, left: Int, top: Int, right: Int = left + 300, bottom: Int = top + 36): UiNodeSnapshot =
         UiNodeSnapshot(
             className = "android.widget.TextView",

@@ -13,15 +13,17 @@ import com.matchmonitor.core.model.MonitoringConfigRepository
 import com.matchmonitor.core.model.MonitoringStateController
 import com.matchmonitor.core.model.ObservationSource
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 /**
@@ -44,6 +46,15 @@ class MatchMonitorAccessibilityService : AccessibilityService() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val debounceLock = Any()
     private var debounceJob: Job? = null
+
+    // Throttle state (guarded by debounceLock). Live 1xBet pages fire content-change events
+    // several times per second, so a cancel-and-restart debounce would never reach the capture.
+    // Instead a single capture loop runs and re-captures while new events keep arriving.
+    private var captureLoopRunning: Boolean = false
+    private var captureLoopGeneration: Long = 0L
+    private var pendingDirty: Boolean = false
+    private var pendingPackage: String? = null
+
     private var configObserverJob: Job? = null
     private var statusObserverJob: Job? = null
 
@@ -84,9 +95,7 @@ class MatchMonitorAccessibilityService : AccessibilityService() {
                 isCapturing = status.isCapturing
                 if (!status.isCapturing) {
                     clearVerifiedBrowserState()
-                    synchronized(debounceLock) {
-                        debounceJob?.cancel()
-                    }
+                    stopCaptureLoop()
                 }
             }
         }
@@ -108,27 +117,79 @@ class MatchMonitorAccessibilityService : AccessibilityService() {
             }
             if (eventPkg.isNullOrBlank() || rootPkg.isNullOrBlank()) return
 
-            synchronized(debounceLock) {
-                debounceJob?.cancel()
-                debounceJob = serviceScope.launch {
-                    val capturingNow = runCatching { stateController.observeStatus().first().isCapturing }.getOrDefault(isCapturing)
-                    if (!capturingNow) return@launch
+            requestCapture(rootPkg)
+        } finally {
+            AccessibilityNodeExtractor.safeRecycle(rootNode, Build.VERSION.SDK_INT)
+        }
+    }
 
-                    val activeConfig = cachedConfig ?: runCatching { configRepository.getConfig() }
-                        .getOrDefault(MonitoringConfig())
-                        .also { cachedConfig = it }
+    /**
+     * Throttled capture request. Never cancels a capture that is already in progress; if events keep
+     * arriving while the loop runs, the loop captures again after `debounceMs`. This guarantees
+     * periodic snapshots on constantly-updating live pages and never aborts a half-written record.
+     */
+    private fun requestCapture(packageName: String) {
+        synchronized(debounceLock) {
+            pendingPackage = packageName
+            if (captureLoopRunning) {
+                pendingDirty = true
+                return
+            }
+            captureLoopRunning = true
+            pendingDirty = true
+            val generation = ++captureLoopGeneration
+            debounceJob = serviceScope.launch { runCaptureLoop(generation) }
+        }
+    }
 
-                    if (!shouldProcessPackages(eventPkg, rootPkg, activeConfig.targetPackages, applicationContext.packageName)) {
-                        return@launch
+    private suspend fun runCaptureLoop(generation: Long) {
+        try {
+            while (true) {
+                val activeConfig = cachedConfig ?: runCatching { configRepository.getConfig() }
+                    .getOrDefault(MonitoringConfig())
+                    .also { cachedConfig = it }
+                delay(activeConfig.debounceMs.coerceIn(50L, 5000L))
+
+                val pkg = synchronized(debounceLock) {
+                    pendingDirty = false
+                    pendingPackage
+                }
+                if (!isCapturing || pkg.isNullOrBlank()) return
+
+                if (shouldProcessPackages(pkg, pkg, activeConfig.targetPackages, applicationContext.packageName)) {
+                    try {
+                        captureAndProcessCurrentWindow(pkg, activeConfig)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Throwable) {
+                        stateController.updateLastExtractionError(e.message ?: "خطا در استخراج صفحه")
                     }
+                }
 
-                    val delayMs = activeConfig.debounceMs.coerceIn(50L, 5000L)
-                    delay(delayMs)
-                    captureAndProcessCurrentWindow(rootPkg, activeConfig)
+                synchronized(debounceLock) {
+                    if (!pendingDirty) {
+                        captureLoopRunning = false
+                        return
+                    }
                 }
             }
         } finally {
-            AccessibilityNodeExtractor.safeRecycle(rootNode, Build.VERSION.SDK_INT)
+            synchronized(debounceLock) {
+                if (captureLoopGeneration == generation) {
+                    captureLoopRunning = false
+                }
+            }
+        }
+    }
+
+    private fun stopCaptureLoop() {
+        synchronized(debounceLock) {
+            debounceJob?.cancel()
+            debounceJob = null
+            captureLoopRunning = false
+            pendingDirty = false
+            pendingPackage = null
+            captureLoopGeneration++
         }
     }
 
@@ -136,8 +197,7 @@ class MatchMonitorAccessibilityService : AccessibilityService() {
         expectedPackage: String,
         config: MonitoringConfig
     ) {
-        val capturingNow = runCatching { stateController.observeStatus().first().isCapturing }.getOrDefault(isCapturing)
-        if (!capturingNow) return
+        if (!isCapturing) return
 
         val currentRoot = rootInActiveWindow
         val snapshot: ScreenSnapshot? = if (currentRoot != null) {
@@ -219,26 +279,27 @@ class MatchMonitorAccessibilityService : AccessibilityService() {
         }
 
         if (effectiveSnapshot == null) return
-        runCatching {
-            matchTracker.processSnapshot(effectiveSnapshot, config)
-        }.onFailure { error ->
-            stateController.updateLastExtractionError(error.message ?: "خطا در استخراج صفحه")
+        try {
+            // Once a snapshot is captured it is always written completely (never half-cancelled).
+            withContext(NonCancellable) {
+                matchTracker.processSnapshot(effectiveSnapshot, config)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            stateController.updateLastExtractionError(e.message ?: "خطا در استخراج صفحه")
         }
     }
 
     override fun onInterrupt() {
-        synchronized(debounceLock) {
-            debounceJob?.cancel()
-        }
+        stopCaptureLoop()
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
         isCapturing = false
         clearVerifiedBrowserState()
         stateController.updateAccessibilityConnected(false)
-        synchronized(debounceLock) {
-            debounceJob?.cancel()
-        }
+        stopCaptureLoop()
         configObserverJob?.cancel()
         statusObserverJob?.cancel()
         return super.onUnbind(intent)
@@ -248,9 +309,7 @@ class MatchMonitorAccessibilityService : AccessibilityService() {
         isCapturing = false
         clearVerifiedBrowserState()
         stateController.updateAccessibilityConnected(false)
-        synchronized(debounceLock) {
-            debounceJob?.cancel()
-        }
+        stopCaptureLoop()
         configObserverJob?.cancel()
         statusObserverJob?.cancel()
         serviceScope.cancel()

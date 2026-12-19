@@ -60,6 +60,7 @@ fun HomeRoute(
     onNavigateToOddsHistory: () -> Unit,
     onNavigateToRetentionSettings: () -> Unit,
     onNavigateToMonitoringSettings: () -> Unit,
+    onNavigateToDiagnostics: () -> Unit = {},
     viewModel: HomeViewModel = hiltViewModel()
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -88,7 +89,8 @@ fun HomeRoute(
         onNavigateToScoringEvents = onNavigateToScoringEvents,
         onNavigateToOddsHistory = onNavigateToOddsHistory,
         onNavigateToRetentionSettings = onNavigateToRetentionSettings,
-        onNavigateToMonitoringSettings = onNavigateToMonitoringSettings
+        onNavigateToMonitoringSettings = onNavigateToMonitoringSettings,
+        onNavigateToDiagnostics = onNavigateToDiagnostics
     )
 }
 
@@ -108,7 +110,8 @@ fun HomeScreen(
     onNavigateToOddsHistory: () -> Unit,
     onNavigateToRetentionSettings: () -> Unit,
     onNavigateToMonitoringSettings: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onNavigateToDiagnostics: () -> Unit = {}
 ) {
     var showAccessibilityDisclosure by remember { mutableStateOf(false) }
     var showOcrDisclosure by remember { mutableStateOf(false) }
@@ -337,6 +340,9 @@ fun HomeScreen(
                     }
                     OutlinedButton(onClick = onNavigateToMonitoringSettings) {
                         Text("تنظیمات پایش و شبیه‌ساز")
+                    }
+                    OutlinedButton(onClick = onNavigateToDiagnostics) {
+                        Text("عیب‌یابی خواندن صفحه")
                     }
                 }
 

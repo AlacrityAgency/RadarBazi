@@ -25,6 +25,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.matchmonitor.app.ui.screens.AiProvidersRoute
 import com.matchmonitor.app.ui.screens.ChatbotRoute
+import com.matchmonitor.app.ui.screens.DiagnosticsRoute
 import com.matchmonitor.app.ui.screens.HomeRoute
 import com.matchmonitor.app.ui.screens.MatchDetailRoute
 import com.matchmonitor.app.ui.screens.MatchesListRoute
@@ -46,6 +47,7 @@ object Routes {
     const val SETTINGS_HUB = "settings_hub"
     const val RETENTION_SETTINGS = "retention_settings"
     const val MONITORING_SETTINGS = "monitoring_settings"
+    const val DIAGNOSTICS = "diagnostics"
 
     fun matchDetail(matchId: String): String = "match_detail/${Uri.encode(matchId)}"
 
@@ -129,7 +131,8 @@ fun MatchMonitorAppScaffold(
                     onNavigateToScoringEvents = { navController.navigate(Routes.scoringEvents()) },
                     onNavigateToOddsHistory = { navController.navigate(Routes.oddsHistory()) },
                     onNavigateToRetentionSettings = { navController.navigate(Routes.RETENTION_SETTINGS) },
-                    onNavigateToMonitoringSettings = { navController.navigate(Routes.MONITORING_SETTINGS) }
+                    onNavigateToMonitoringSettings = { navController.navigate(Routes.MONITORING_SETTINGS) },
+                    onNavigateToDiagnostics = { navController.navigate(Routes.DIAGNOSTICS) }
                 )
             }
 
@@ -211,8 +214,13 @@ fun MatchMonitorAppScaffold(
                     onOpenRetentionSettings = { navController.navigate(Routes.RETENTION_SETTINGS) },
                     onOpenMonitoringSettings = { navController.navigate(Routes.MONITORING_SETTINGS) },
                     onOpenScoringEvents = { navController.navigate(Routes.scoringEvents()) },
-                    onOpenOddsHistory = { navController.navigate(Routes.oddsHistory()) }
+                    onOpenOddsHistory = { navController.navigate(Routes.oddsHistory()) },
+                    onOpenDiagnostics = { navController.navigate(Routes.DIAGNOSTICS) }
                 )
+            }
+
+            composable(Routes.DIAGNOSTICS) {
+                DiagnosticsRoute(onBack = { navController.popBackStack() })
             }
 
             composable(Routes.RETENTION_SETTINGS) {
