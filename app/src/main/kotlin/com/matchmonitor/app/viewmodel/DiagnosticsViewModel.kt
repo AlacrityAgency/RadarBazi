@@ -24,6 +24,7 @@ data class DiagnosticsEntryUi(
     val detectedClock: String?,
     val detectedQuarter: String,
     val oddsCount: Int,
+    val oddsPreviewLines: List<String>,
     val lineCount: Int
 ) {
     val isMatchIdentified: Boolean get() = !detectedHome.isNullOrBlank() && !detectedAway.isNullOrBlank()
@@ -90,6 +91,9 @@ class DiagnosticsViewModel @Inject constructor(
                     detectedClock = parsed?.sourceReportedClock,
                     detectedQuarter = parsed?.quarter?.name ?: "UNKNOWN",
                     oddsCount = parsed?.oddsEntries?.size ?: 0,
+                    oddsPreviewLines = parsed?.oddsEntries?.take(12)?.map {
+                        "[${it.quarter?.name ?: parsed.quarter.name}] ${it.marketName}: ${it.selectionName} = ${it.oddsValueRaw}"
+                    }.orEmpty(),
                     lineCount = lines.size
                 )
             }
@@ -113,6 +117,10 @@ class DiagnosticsViewModel @Inject constructor(
                     "score=${e.detectedScore ?: "-"} | clock=${e.detectedClock ?: "-"} | " +
                     "quarter=${e.detectedQuarter} | odds=${e.oddsCount}"
             )
+            if (e.oddsPreviewLines.isNotEmpty()) {
+                appendLine("--- parsed odds ---")
+                e.oddsPreviewLines.forEach { appendLine(it) }
+            }
             appendLine("--- raw text ---")
             appendLine(e.observation.rawText.take(MAX_RAW_CHARS))
         }

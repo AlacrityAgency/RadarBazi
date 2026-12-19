@@ -149,6 +149,15 @@ private fun DiagnosticsEntryCard(entry: DiagnosticsEntryUi) {
                 text = "زمان: ${entry.detectedClock ?: "-"} | کوارتر: ${entry.detectedQuarter} | ضرایب: ${entry.oddsCount} | خطوط: ${entry.lineCount}",
                 style = MaterialTheme.typography.bodySmall.merge(TabularNumberStyle)
             )
+            if (entry.oddsPreviewLines.isNotEmpty()) {
+                entry.oddsPreviewLines.forEach { line ->
+                    Text(
+                        text = "• $line",
+                        style = MaterialTheme.typography.labelSmall.merge(TabularNumberStyle),
+                        color = MatchMonitorColors.Primary
+                    )
+                }
+            }
             OutlinedButton(onClick = { expanded = !expanded }) {
                 Text(if (expanded) "بستن متن خام" else "نمایش متن خام صفحه")
             }

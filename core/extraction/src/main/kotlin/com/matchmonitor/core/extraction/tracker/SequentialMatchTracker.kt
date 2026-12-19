@@ -108,6 +108,11 @@ class SequentialMatchTracker @Inject constructor(
 
             var oddsCount = 0
             if (currentMatchId != null && activeState != null && parsed.oddsEntries.isNotEmpty()) {
+                val scoreSnapshot = formatScoreClockContext(
+                    clock = parsed.sourceReportedClock ?: parsed.sourceReportedDate,
+                    homeScore = parsed.homeScore ?: activeState.lastKnownHomeScore,
+                    awayScore = parsed.awayScore ?: activeState.lastKnownAwayScore
+                )
                 oddsCount = recordOddsEntries(
                     matchId = currentMatchId,
                     sessionId = sessionId,
@@ -115,7 +120,7 @@ class SequentialMatchTracker @Inject constructor(
                     entries = parsed.oddsEntries,
                     resolvedQuarter = resolvedQuarter,
                     now = now,
-                    sourceReportedTime = parsed.sourceReportedClock ?: parsed.sourceReportedDate
+                    sourceReportedTime = scoreSnapshot
                 )
             }
 
@@ -242,6 +247,11 @@ class SequentialMatchTracker @Inject constructor(
         )
 
         // Odds history (digit-normalized deduplication, append-only)
+        val scoreClockContext = formatScoreClockContext(
+            clock = mergedClock ?: mergedDate,
+            homeScore = mergedHomeScore,
+            awayScore = mergedAwayScore
+        )
         val oddsCount = recordOddsEntries(
             matchId = matchId,
             sessionId = sessionId,
@@ -249,7 +259,7 @@ class SequentialMatchTracker @Inject constructor(
             entries = parsed.oddsEntries,
             resolvedQuarter = resolvedQuarter,
             now = now,
-            sourceReportedTime = parsed.sourceReportedClock ?: parsed.sourceReportedDate
+            sourceReportedTime = scoreClockContext
         )
 
         // Update state cache after event detection
@@ -704,6 +714,17 @@ class SequentialMatchTracker @Inject constructor(
     ): String {
         val normText = PersianTextNormalizer.normalizePersianChars(rawText).trim().lowercase()
         return "${quarter.name}|${teamSide.name}|${pointsScored ?: "null"}|${minute ?: "null"}:${second ?: "null"}|$normText"
+    }
+
+    private fun formatScoreClockContext(
+        clock: String?,
+        homeScore: Int?,
+        awayScore: Int?
+    ): String? {
+        val parts = mutableListOf<String>()
+        if (!clock.isNullOrBlank()) parts.add(clock.trim())
+        if (homeScore != null && awayScore != null) parts.add("امتیاز $homeScore:$awayScore")
+        return parts.takeIf { it.isNotEmpty() }?.joinToString(" | ")
     }
 
     companion object {

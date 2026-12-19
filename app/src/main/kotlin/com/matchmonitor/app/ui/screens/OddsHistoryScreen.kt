@@ -188,13 +188,34 @@ fun OddsHistoryScreen(
 @Composable
 private fun OddsHistoryCard(item: OddsHistoryItemUi) {
     val rec = item.record
+    val isRemoved = rec.newOddsRaw == "REMOVED" || rec.oddsValueRaw == "REMOVED"
+    val isNewOption = rec.previousOddsRaw == null && !isRemoved
     val deltaText = SystemStatusHelper.formatDelta(rec.previousOddsNumeric, rec.newOddsNumeric)
+
+    val (eventLabel, badgeBg, badgeFg) = when {
+        isRemoved -> Triple(
+            "حذف گزینه / تغییر خط",
+            MatchMonitorColors.WarningRedBg,
+            MatchMonitorColors.WarningRedText
+        )
+        isNewOption -> Triple(
+            "گزینه جدید",
+            MatchMonitorColors.SuccessGreenBg,
+            MatchMonitorColors.SuccessGreenText
+        )
+        else -> Triple(
+            "تغییر ضریب",
+            MaterialTheme.colorScheme.secondaryContainer,
+            MaterialTheme.colorScheme.onSecondaryContainer
+        )
+    }
+
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
     ) {
-        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -202,7 +223,8 @@ private fun OddsHistoryCard(item: OddsHistoryItemUi) {
             ) {
                 Text(
                     text = "${rec.marketName} — ${rec.selectionName}",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    modifier = Modifier.weight(1f)
                 )
                 StatusBadge(
                     text = rec.quarter.toPersianLabel(),
@@ -211,19 +233,36 @@ private fun OddsHistoryCard(item: OddsHistoryItemUi) {
                 )
             }
 
-            Text(
-                text = item.matchTitle,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = item.matchTitle,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f)
+                )
+                StatusBadge(
+                    text = eventLabel,
+                    backgroundColor = badgeBg,
+                    contentColor = badgeFg
+                )
+            }
 
+            val changeLine = when {
+                isRemoved -> "ضریب قبلی: ${rec.previousOddsRaw ?: "نامشخص"}  ←  این گزینه/خط از جدول حذف شد"
+                isNewOption -> "ثبت اولیه گزینه با ضریب: ${rec.newOddsRaw}"
+                else -> "${rec.previousOddsRaw}  ←  ${rec.newOddsRaw}   (تغییر: $deltaText)"
+            }
             Text(
-                text = "${rec.previousOddsRaw ?: "ثبت اولیه"}  ←  ${rec.newOddsRaw}   (تغییر: $deltaText)",
+                text = changeLine,
                 style = MaterialTheme.typography.titleMedium.merge(TabularNumberStyle),
-                color = MatchMonitorColors.Primary
+                color = if (isRemoved) MatchMonitorColors.WarningRedText else MatchMonitorColors.Primary
             )
 
-            KeyValueRow("زمان منبع:", rec.sourceReportedTime ?: "نامشخص", tabular = true)
+            KeyValueRow("وضعیت بازی در لحظه ثبت:", rec.sourceReportedTime ?: "نامشخص", tabular = true)
             KeyValueRow("زمان مشاهده (ms):", rec.observedWallIso, tabular = true)
             KeyValueRow("مونو‌تونیک (ns):", rec.observedMonoNs.toString(), tabular = true)
         }
