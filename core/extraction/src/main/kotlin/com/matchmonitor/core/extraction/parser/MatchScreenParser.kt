@@ -79,7 +79,7 @@ class MatchScreenParser @Inject constructor() {
         """^(?:برد\s+تیم\s+[12]|مساوی|تیم\s+[12]\s+برنده)$"""
     )
     private val xbetTotalSelectionRegex = Regex(
-        """^(?:(?:[Tt][OoUu]|Total\s+Over|Total\s+Under|Over|Under)\s*\(?\d+(?:\.\d+)?\)?|\d+(?:\.\d+)?\s*[OoUu]|Even|Odd)$""",
+        """^(?:(?:[Tt][OoUu]|Total\s+Over|Total\s+Under|Over|Under)\s*\(?\d+(?:\.\d+)?\)?|\(?\d+(?:\.\d+)?\)?\s*(?:Over|Under|[OoUu])|Even|Odd)$""",
         RegexOption.IGNORE_CASE
     )
     private val persianTotalSelectionRegex = Regex(
@@ -99,6 +99,8 @@ class MatchScreenParser @Inject constructor() {
         "share", "more options", "statistics", "stats", "broadcast", "video", "live", "settings",
         "search", "filter", "markets", "all markets", "popular", "bet slip", "history", "menu",
         "regular time", "full time", "including overtime", "overtime", "1st half", "2nd half",
+        "points", "special", "players", "asian markets", "result + total", "quarters", "halves", "interval",
+        "team wins", "1x2 in regular time",
         "افزودن به علاقه‌مندی‌ها", "علاقه مندی های شما", "علاقه‌مندی‌های شما",
         "بازگشت", "آمار", "پخش زنده", "ویدیو", "تنظیمات", "جستجو",
         "همه بازارها", "بازیکنان", "محبوب ها", "محبوب‌ها", "بازارهای آسیایی",
@@ -116,7 +118,9 @@ class MatchScreenParser @Inject constructor() {
     )
     private val filterChipTokens = setOf(
         "همه بازارها", "بازیکنان", "محبوب ها", "محبوب‌ها", "مجموع", "هندیکپ",
-        "نتیجه + مجموع", "بازارهای آسیایی", "امتیازات", "all markets", "popular", "total", "handicap", "players"
+        "نتیجه + مجموع", "بازارهای آسیایی", "امتیازات",
+        "all markets", "popular", "total", "handicap", "players", "points", "special",
+        "asian markets", "result + total", "quarters", "halves", "interval"
     )
 
     fun parse(
@@ -819,7 +823,7 @@ class MatchScreenParser @Inject constructor() {
                 }
             }
             xbet1x2SelectionRegex.matches(norm) -> {
-                if (currentSectionMarket == "1X2" || currentSectionMarket == "Double Chance") {
+                if (currentSectionMarket in setOf("1X2", "1X2 In Regular Time", "Team Wins", "Double Chance")) {
                     currentSectionMarket
                 } else if (norm.lowercase() in setOf("1x", "2x", "12")) {
                     "Double Chance"
@@ -887,6 +891,8 @@ class MatchScreenParser @Inject constructor() {
         return when {
             norm == "handicap" || norm.startsWith("handicap (") || norm.startsWith("handicap.") -> "Handicap"
             norm == "هندیکپ" || norm.startsWith("هندیکپ (") -> "هندیکپ"
+            norm == "team wins" || norm == "winner" -> "Team Wins"
+            norm == "1x2 in regular time" -> "1X2 In Regular Time"
             norm == "1x2" || norm.startsWith("1x2 (") || norm.startsWith("1x2.") -> "1X2"
             norm == "تیم برنده" -> "تیم برنده"
             norm == "نتیجه در زمان اصلی" -> "نتیجه در زمان اصلی"
@@ -904,7 +910,7 @@ class MatchScreenParser @Inject constructor() {
                 norm.startsWith("individual total 1") || norm.startsWith("total 1 (") -> "Total 1"
             norm == "total 2" || norm == "team 2 total" || norm == "individual total 2" ||
                 norm.startsWith("individual total 2") || norm.startsWith("total 2 (") -> "Total 2"
-            norm == "even/odd" || norm == "total even/odd" -> "Even/Odd"
+            norm == "even/odd" || norm == "total even/odd" || norm == "total even" -> "Even/Odd"
             norm == "زوج و فرد" -> "زوج و فرد"
             else -> null
         }

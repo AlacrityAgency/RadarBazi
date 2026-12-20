@@ -52,7 +52,7 @@ object PairedMarketTableBuilder {
         """^برد\s+تیم\s+[12]\s+و\s+مجموع\s+(بیشتر|کمتر)\s+از\s*\((\d+(?:\.\d+)?)\)(?:\s*[-–]\s*(?:بله|خیر))?$"""
     )
     private val englishTotalRegex = Regex(
-        """^(?:(to|tu|over|under|total\s+over|total\s+under)\s*\(?(\d+(?:\.\d+)?)\)?|(\d+(?:\.\d+)?)\s*([ou]))$""",
+        """^(?:(to|tu|over|under|total\s+over|total\s+under)\s*\(?(\d+(?:\.\d+)?)\)?|\(?(\d+(?:\.\d+)?)\)?\s*(over|under|[ou]))$""",
         RegexOption.IGNORE_CASE
     )
 
@@ -238,7 +238,7 @@ object PairedMarketTableBuilder {
                 val prefix = m.groupValues[1].lowercase()
                 val suffix = m.groupValues[4].lowercase()
                 val line = (m.groupValues[2].ifEmpty { m.groupValues[3] }).toDoubleOrNull()
-                val isOver = prefix.contains("over") || prefix == "to" || suffix == "o"
+                val isOver = prefix.contains("over") || prefix == "to" || suffix == "o" || suffix == "over"
                 return ClassifiedOption(
                     side = if (isOver) 1 else 2,
                     line = line,
@@ -285,8 +285,8 @@ object PairedMarketTableBuilder {
             lower == "مجموع" || lower == "total" -> 1
             lower.contains("مجموع تیم 1") || lower.contains("total 1") -> 2
             lower.contains("مجموع تیم 2") || lower.contains("total 2") -> 3
-            lower.contains("تیم برنده") || lower == "1x2" -> 4
-            lower.contains("نتیجه") -> 5
+            lower.contains("تیم برنده") || lower == "team wins" -> 4
+            lower == "1x2" || lower.contains("1x2 in regular time") || lower.contains("نتیجه") -> 5
             lower.contains("دابل شانس") || lower.contains("double chance") -> 6
             else -> 10
         }
