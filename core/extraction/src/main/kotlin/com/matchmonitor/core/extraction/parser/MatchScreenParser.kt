@@ -552,6 +552,31 @@ class MatchScreenParser @Inject constructor() {
             }
         }
 
+        // Cross-check / recover total score from contiguous visible quarter breakdown (Q1..Qk)
+        // when the main scoreboard scrolled off-screen or a smaller number was misread as total score.
+        if (explicitQuarterScores.isNotEmpty() && explicitQuarterScores.containsKey(QuarterSegment.Q1)) {
+            val orderedConcrete = listOf(QuarterSegment.Q1, QuarterSegment.Q2, QuarterSegment.Q3, QuarterSegment.Q4)
+            var contiguousSumH = 0
+            var contiguousSumA = 0
+            var contiguousCount = 0
+            for (q in orderedConcrete) {
+                val pair = explicitQuarterScores[q] ?: break
+                contiguousSumH += pair.first
+                contiguousSumA += pair.second
+                contiguousCount++
+            }
+            if (contiguousCount == explicitQuarterScores.size && contiguousCount > 0) {
+                if (homeScore == null || awayScore == null) {
+                    homeScore = contiguousSumH
+                    awayScore = contiguousSumA
+                } else if (homeScore!! < contiguousSumH - 4 || awayScore!! < contiguousSumA - 4) {
+                    // Main total score can never be drastically smaller than the sum of visible quarters
+                    homeScore = contiguousSumH
+                    awayScore = contiguousSumA
+                }
+            }
+        }
+
         // Detect active market/quarter tab from selected UI node (e.g. 1xBet "3rd quarter" / "4th quarter" sub-tab)
         val activeMarketQuarter = detectSelectedMarketQuarterTab(snapshot, rules)
 

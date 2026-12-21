@@ -45,6 +45,7 @@ private data class MatchTrackerCacheEntry(
     var nextScoringSequence: Int,
     var nextOddsSequence: Int,
     val seenExplicitSignatures: MutableSet<String>,
+    val lastKnownQuarterScores: MutableMap<QuarterSegment, Pair<Int, Int>> = mutableMapOf(),
     val activeMarketSelections: MutableMap<Pair<QuarterSegment, String>, MutableSet<String>> = mutableMapOf()
 )
 
@@ -101,7 +102,11 @@ class SequentialMatchTracker @Inject constructor(
         if (!parsed.hasIdentifiableTeams) {
             val currentMatchId = activeMatchId
             val activeState = currentMatchId?.let { matchStates[it] }
-            val sanitizedParsed = if (activeState != null) sanitizeRegressedClock(parsed, activeState) else parsed
+            val sanitizedParsed = if (activeState != null) {
+                sanitizeRegressedScores(sanitizeRegressedClock(parsed, activeState), activeState)
+            } else {
+                parsed
+            }
             val prevQuarter = activeState?.lastKnownQuarter ?: QuarterSegment.UNKNOWN
             val resolvedQuarter = resolveMonotonicMatchQuarter(sanitizedParsed, prevQuarter)
 
@@ -198,6 +203,7 @@ class SequentialMatchTracker @Inject constructor(
                 if (sanitizedParsed.awayScore != null) activeState.lastKnownAwayScore = sanitizedParsed.awayScore
                 activeState.lastKnownQuarter = resolvedQuarter
                 recordMaxElapsedSeconds(activeState, sanitizedParsed)
+                recordKnownQuarterScores(activeState, sanitizedParsed.explicitQuarterScores)
                 stateController.updateActiveMatch(updatedMatch)
                 resultingMatch = updatedMatch
             } else if (currentMatchId != null && activeState != null && sanitizedParsed.oddsEntries.isNotEmpty()) {
@@ -262,7 +268,7 @@ class SequentialMatchTracker @Inject constructor(
             now = now
         )
 
-        val sanitizedParsed = sanitizeRegressedClock(parsed, state)
+        val sanitizedParsed = sanitizeRegressedScores(sanitizeRegressedClock(parsed, state), state)
         val prevQuarter = state.lastKnownQuarter
         val resolvedQuarter = resolveMonotonicMatchQuarter(sanitizedParsed, prevQuarter)
 
@@ -362,6 +368,7 @@ class SequentialMatchTracker @Inject constructor(
         if (sanitizedParsed.awayScore != null) state.lastKnownAwayScore = sanitizedParsed.awayScore
         state.lastKnownQuarter = resolvedQuarter
         recordMaxElapsedSeconds(state, sanitizedParsed)
+        recordKnownQuarterScores(state, sanitizedParsed.explicitQuarterScores)
 
         activeMatchId = matchId
         stateController.updateActiveMatch(updatedMatch)
@@ -430,6 +437,15 @@ class SequentialMatchTracker @Inject constructor(
                 ?.takeIf { it.first > 12 }
                 ?.let { it.first * 60 + it.second }
 
+            val existingQuarterScores = matchRepository.getQuarterSummaries(matchId)
+                .mapNotNull { s ->
+                    val h = s.homeQuarterScore
+                    val a = s.awayQuarterScore
+                    if (s.quarter.isConcreteQuarter() && h != null && a != null) s.quarter to (h to a) else null
+                }
+                .toMap()
+                .toMutableMap()
+
             val entry = MatchTrackerCacheEntry(
                 match = existingInRepo,
                 lastKnownHomeScore = existingInRepo.homeScore,
@@ -438,7 +454,8 @@ class SequentialMatchTracker @Inject constructor(
                 maxObservedElapsedSeconds = existingElapsedSec,
                 nextScoringSequence = maxEventSeq + 1,
                 nextOddsSequence = maxOddsSeq + 1,
-                seenExplicitSignatures = seenSignatures
+                seenExplicitSignatures = seenSignatures,
+                lastKnownQuarterScores = existingQuarterScores
             )
             matchStates[matchId] = entry
             return entry
@@ -702,13 +719,20 @@ class SequentialMatchTracker @Inject constructor(
         if (prevHome != null && newHome != null && newHome > prevHome && TeamSide.HOME !in explicitSidesCovered) {
             val delta = newHome - prevHome
             if (delta in 1..4) {
+                val eventQuarter = resolveDeltaScoringQuarter(
+                    side = TeamSide.HOME,
+                    delta = delta,
+                    currentQuarterScores = parsed.explicitQuarterScores,
+                    previousQuarterScores = state.lastKnownQuarterScores,
+                    fallbackQuarter = resolvedQuarter
+                )
                 val seq = state.nextScoringSequence++
                 matchRepository.appendScoringEvent(
                     ScoringEventRecord(
                         eventId = UUID.randomUUID().toString(),
                         matchId = matchId,
                         sessionId = sessionId,
-                        quarter = resolvedQuarter,
+                        quarter = eventQuarter,
                         scoringTeamName = updatedMatch.homeTeamName,
                         teamSide = TeamSide.HOME,
                         matchMinute = parsed.matchMinute,
@@ -734,13 +758,20 @@ class SequentialMatchTracker @Inject constructor(
         if (prevAway != null && newAway != null && newAway > prevAway && TeamSide.AWAY !in explicitSidesCovered) {
             val delta = newAway - prevAway
             if (delta in 1..4) {
+                val eventQuarter = resolveDeltaScoringQuarter(
+                    side = TeamSide.AWAY,
+                    delta = delta,
+                    currentQuarterScores = parsed.explicitQuarterScores,
+                    previousQuarterScores = state.lastKnownQuarterScores,
+                    fallbackQuarter = resolvedQuarter
+                )
                 val seq = state.nextScoringSequence++
                 matchRepository.appendScoringEvent(
                     ScoringEventRecord(
                         eventId = UUID.randomUUID().toString(),
                         matchId = matchId,
                         sessionId = sessionId,
-                        quarter = resolvedQuarter,
+                        quarter = eventQuarter,
                         scoringTeamName = updatedMatch.awayTeamName,
                         teamSide = TeamSide.AWAY,
                         matchMinute = parsed.matchMinute,
@@ -906,6 +937,66 @@ class SequentialMatchTracker @Inject constructor(
     ): String {
         val normText = PersianTextNormalizer.normalizePersianChars(rawText).trim().lowercase()
         return "${quarter.name}|${teamSide.name}|${pointsScored ?: "null"}|${minute ?: "null"}:${second ?: "null"}|$normText"
+    }
+
+    private fun sanitizeRegressedScores(
+        parsed: ParsedScreenResult,
+        state: MatchTrackerCacheEntry
+    ): ParsedScreenResult {
+        val prevHome = state.lastKnownHomeScore
+        val prevAway = state.lastKnownAwayScore
+        val incomingHome = parsed.homeScore
+        val incomingAway = parsed.awayScore
+        // Reject bogus sudden score drops (> 3 pts, e.g., transient misread of a single quarter score or clock)
+        // so lastKnownHomeScore/AwayScore never get corrupted and drop the next real basket.
+        val bogusHomeDrop = prevHome != null && incomingHome != null && incomingHome < prevHome - 3
+        val bogusAwayDrop = prevAway != null && incomingAway != null && incomingAway < prevAway - 3
+        if (!bogusHomeDrop && !bogusAwayDrop) return parsed
+        return parsed.copy(
+            homeScore = if (bogusHomeDrop) null else incomingHome,
+            awayScore = if (bogusAwayDrop) null else incomingAway
+        )
+    }
+
+    private fun recordKnownQuarterScores(
+        state: MatchTrackerCacheEntry,
+        explicitQuarterScores: Map<QuarterSegment, Pair<Int, Int>>
+    ) {
+        for ((q, pair) in explicitQuarterScores) {
+            if (q.isConcreteQuarter()) {
+                state.lastKnownQuarterScores[q] = pair
+            }
+        }
+    }
+
+    private fun resolveDeltaScoringQuarter(
+        side: TeamSide,
+        delta: Int,
+        currentQuarterScores: Map<QuarterSegment, Pair<Int, Int>>,
+        previousQuarterScores: Map<QuarterSegment, Pair<Int, Int>>,
+        fallbackQuarter: QuarterSegment
+    ): QuarterSegment {
+        if (currentQuarterScores.isEmpty() || previousQuarterScores.isEmpty()) return fallbackQuarter
+        val fallbackRank = concreteQuarterRank(fallbackQuarter)
+        val matchingQuarters = currentQuarterScores.entries.mapNotNull { (q, newPair) ->
+            if (!q.isConcreteQuarter()) return@mapNotNull null
+            val qRank = concreteQuarterRank(q)
+            // Only consider the current quarter or the immediately preceding quarter right at a boundary (e.g., late Q1 free throw at 12:01)
+            if (fallbackRank > 0 && qRank !in (fallbackRank - 1)..fallbackRank) return@mapNotNull null
+            val prevPair = previousQuarterScores[q]
+            val prevVal = when (side) {
+                TeamSide.HOME -> prevPair?.first ?: 0
+                TeamSide.AWAY -> prevPair?.second ?: 0
+                TeamSide.UNKNOWN -> return@mapNotNull null
+            }
+            val newVal = when (side) {
+                TeamSide.HOME -> newPair.first
+                TeamSide.AWAY -> newPair.second
+                TeamSide.UNKNOWN -> return@mapNotNull null
+            }
+            if (newVal - prevVal == delta) q else null
+        }
+        return if (matchingQuarters.size == 1) matchingQuarters.first() else fallbackQuarter
     }
 
     private fun sanitizeRegressedClock(

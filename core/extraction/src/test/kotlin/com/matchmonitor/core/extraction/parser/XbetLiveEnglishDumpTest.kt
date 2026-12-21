@@ -491,6 +491,95 @@ class XbetLiveEnglishDumpTest {
         assertNotNull(finalSummaries[QuarterSegment.Q4]?.endedWallMs)
     }
 
+    @Test
+    fun q1LateFreeThrowAt1201AttributesToQ1AndTransientScoreDropNeverLosesQ2Basket() = runBlocking {
+        val repo = InMemoryRepo()
+        val tracker = SequentialMatchTracker(
+            parser = parser,
+            matchRepository = repo,
+            clockProvider = object : ClockProvider {
+                override fun now() = TimeSnapshot(1_766_140_000_000L, "2026-12-21T18:00:00.000Z", 1L)
+            },
+            stateController = NoopStateController()
+        )
+
+        // Frame 1: End of Q1 at 11:59 (29-29)
+        val f1 = makeSnapshot(
+            listOf(
+                UiNodeSnapshot(text = "Basketball. NBA 2K26. Cyber League. №41"),
+                UiNodeSnapshot(text = "Chicago Bulls (cyber)"),
+                UiNodeSnapshot(text = "\u206629 : 29\u2069"),
+                UiNodeSnapshot(text = "time elapsed: 11:59"),
+                UiNodeSnapshot(text = "New York Knicks (cyber)"),
+                UiNodeSnapshot(text = "Including Overtime, 1st quarter, (\u206629-29\u2069)")
+            ),
+            wallMs = 1_766_140_001_000L
+        )
+        val matchId = tracker.processSnapshot(f1).matchRecord!!.matchId
+
+        // Frame 2: Clock ticks to 12:01 (Q2), while Q1's final free throw (+1 Away) arrives in Q1's breakdown (29-30, 0-0)!
+        // Must attribute that +1 Away to Q1 (not Q2!), keeping Q1 and Q2 sums aligned with scoreboard!
+        val f2 = makeSnapshot(
+            listOf(
+                UiNodeSnapshot(text = "Basketball. NBA 2K26. Cyber League. №41"),
+                UiNodeSnapshot(text = "\u206629 : 30\u2069"),
+                UiNodeSnapshot(text = "time elapsed: 12:01"),
+                UiNodeSnapshot(text = "Including Overtime, 2nd quarter, (\u206629-30, 0-0\u2069)")
+            ),
+            wallMs = 1_766_140_003_000L
+        )
+        val r2 = tracker.processSnapshot(f2)
+        assertEquals(1, r2.recordedScoringEvents)
+        assertEquals(QuarterSegment.Q1, repo.getScoringEvents(matchId).last().quarter)
+
+        // Frame 3: Real Q2 basket (+2 Home -> 31:30, breakdown 29-30, 2-0)
+        val f3 = makeSnapshot(
+            listOf(
+                UiNodeSnapshot(text = "Basketball. NBA 2K26. Cyber League. №41"),
+                UiNodeSnapshot(text = "\u206631 : 30\u2069"),
+                UiNodeSnapshot(text = "time elapsed: 12:30"),
+                UiNodeSnapshot(text = "Including Overtime, 2nd quarter, (\u206629-30, 2-0\u2069)")
+            ),
+            wallMs = 1_766_140_020_000L
+        )
+        assertEquals(1, tracker.processSnapshot(f3).recordedScoringEvents)
+        assertEquals(QuarterSegment.Q2, repo.getScoringEvents(matchId).last().quarter)
+
+        // Frame 4: Transient glitch frame where header scrolled and a stray "12 : 10" was seen (NO breakdown)
+        val fGlitch = makeSnapshot(
+            listOf(
+                UiNodeSnapshot(text = "Basketball. NBA 2K26. Cyber League. №41"),
+                UiNodeSnapshot(text = "Chicago Bulls (cyber)"),
+                UiNodeSnapshot(text = "12 : 10"),
+                UiNodeSnapshot(text = "time elapsed: 12:45"),
+                UiNodeSnapshot(text = "New York Knicks (cyber)")
+            ),
+            wallMs = 1_766_140_025_000L
+        )
+        assertEquals(0, tracker.processSnapshot(fGlitch).recordedScoringEvents)
+
+        // Frame 5: Real Q2 basket (+2 Home -> 33:30, breakdown 29-30, 4-0) MUST NOT be lost after glitch frame!
+        val f5 = makeSnapshot(
+            listOf(
+                UiNodeSnapshot(text = "Basketball. NBA 2K26. Cyber League. №41"),
+                UiNodeSnapshot(text = "\u206633 : 30\u2069"),
+                UiNodeSnapshot(text = "time elapsed: 13:00"),
+                UiNodeSnapshot(text = "Including Overtime, 2nd quarter, (\u206629-30, 4-0\u2069)")
+            ),
+            wallMs = 1_766_140_030_000L
+        )
+        assertEquals(1, tracker.processSnapshot(f5).recordedScoringEvents)
+
+        // Verify exact Q1 and Q2 event totals: Q1 has +1 Away, Q2 has +2 + +2 = +4 Home!
+        val q1Events = repo.getScoringEvents(matchId, QuarterSegment.Q1)
+        val q2Events = repo.getScoringEvents(matchId, QuarterSegment.Q2)
+        assertEquals(1, q1Events.size)
+        assertEquals(TeamSide.AWAY, q1Events[0].teamSide)
+        assertEquals(1, q1Events[0].pointsScored)
+        assertEquals(2, q2Events.size)
+        assertEquals(4, q2Events.sumOf { it.pointsScored ?: 0 })
+    }
+
     private class NoopStateController : MonitoringStateController {
         override fun observeStatus(): Flow<MonitoringStatusSnapshot> = flowOf(MonitoringStatusSnapshot())
         override fun updateServiceRunning(running: Boolean) {}
