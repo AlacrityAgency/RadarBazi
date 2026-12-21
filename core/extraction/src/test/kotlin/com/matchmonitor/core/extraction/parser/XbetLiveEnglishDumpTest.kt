@@ -355,6 +355,142 @@ class XbetLiveEnglishDumpTest {
         assertEquals(16, quarters[QuarterSegment.Q4]?.awayQuarterScore)
     }
 
+    @Test
+    fun q2ClosesOnQ3TransitionAndQ4After4619NeverLeaksScoringOrOddsIntoQ2() = runBlocking {
+        val repo = InMemoryRepo()
+        val tracker = SequentialMatchTracker(
+            parser = parser,
+            matchRepository = repo,
+            clockProvider = object : ClockProvider {
+                override fun now() = TimeSnapshot(1_766_130_000_000L, "2026-12-21T17:00:00.000Z", 1L)
+            },
+            stateController = NoopStateController()
+        )
+
+        // Frame 1: Q2 live at 22:10 (57:61 -> Q1 29-30, Q2 28-31)
+        val q2Frame = makeSnapshot(
+            listOf(
+                UiNodeSnapshot(text = "Basketball. NBA 2K26. Cyber League. №40"),
+                UiNodeSnapshot(text = "Including Overtime"),
+                UiNodeSnapshot(text = "Boston Celtics (cyber)"),
+                UiNodeSnapshot(text = "\u206657 : 61\u2069"),
+                UiNodeSnapshot(text = "time elapsed: "),
+                UiNodeSnapshot(text = "22"),
+                UiNodeSnapshot(text = ":"),
+                UiNodeSnapshot(text = "10"),
+                UiNodeSnapshot(text = "Miami Heat (cyber)"),
+                UiNodeSnapshot(text = "Including Overtime, 2nd quarter, (\u206629-30, 28-31\u2069)"),
+                UiNodeSnapshot(text = "2nd quarter", isSelected = true),
+                UiNodeSnapshot(text = "Handicap"),
+                UiNodeSnapshot(text = "1 (-1.5)"),
+                UiNodeSnapshot(text = "1.85")
+            ),
+            wallMs = 1_766_130_010_000L
+        )
+        val rQ2 = tracker.processSnapshot(q2Frame)
+        val matchId = rQ2.matchRecord!!.matchId
+        assertEquals(QuarterSegment.Q2, rQ2.matchRecord!!.currentQuarter)
+        val q2OddsCountBeforeQ3 = repo.getOddsHistory(matchId, QuarterSegment.Q2).size
+        assertEquals(1, q2OddsCountBeforeQ3)
+
+        // Frame 2: Boundary 24:00 where Q3 has already started (3 pairs in scoreboard -> Q3, NOT Q2!)
+        val q3BoundaryFrame = makeSnapshot(
+            listOf(
+                UiNodeSnapshot(text = "Basketball. NBA 2K26. Cyber League. №40"),
+                UiNodeSnapshot(text = "\u206657 : 62\u2069"),
+                UiNodeSnapshot(text = "time elapsed: 24:00"),
+                UiNodeSnapshot(text = "Including Overtime, (\u206629-30, 28-31, 0-1\u2069)"),
+                UiNodeSnapshot(text = "3rd quarter", isSelected = true)
+            ),
+            wallMs = 1_766_130_060_000L
+        )
+        val rQ3 = tracker.processSnapshot(q3BoundaryFrame)
+        assertEquals(QuarterSegment.Q3, rQ3.matchRecord!!.currentQuarter)
+        assertEquals(1, rQ3.recordedScoringEvents)
+        assertEquals(QuarterSegment.Q3, repo.getScoringEvents(matchId).last().quarter)
+
+        // Q2 MUST now be definitively closed (endedWallMs != null) and frozen!
+        val q2AfterQ3 = repo.getQuarterSummaries(matchId).first { it.quarter == QuarterSegment.Q2 }
+        assertNotNull("Q2 must close immediately once Q3 starts", q2AfterQ3.endedWallMs)
+        val q2FrozenLastObs = q2AfterQ3.lastObservedWallMs
+
+        // Frame 3: Q4 at 46:19 — Q4 tab disappears, "Overtime" selected + leftover "2nd quarter" right above "Handicap"
+        val q4At4619 = makeSnapshot(
+            listOf(
+                UiNodeSnapshot(text = "Basketball. NBA 2K26. Cyber League. №40"),
+                UiNodeSnapshot(text = "Boston Celtics (cyber)"),
+                UiNodeSnapshot(text = "\u2066117 : 121\u2069"),
+                UiNodeSnapshot(text = "time elapsed: "),
+                UiNodeSnapshot(text = "46"),
+                UiNodeSnapshot(text = ":"),
+                UiNodeSnapshot(text = "19"),
+                UiNodeSnapshot(text = "Miami Heat (cyber)"),
+                UiNodeSnapshot(text = "Including Overtime, (\u206629-30, 28-31, 31-35, 29-25\u2069)"),
+                UiNodeSnapshot(text = "Overtime", isSelected = true),
+                UiNodeSnapshot(text = "2nd quarter", isSelected = false),
+                UiNodeSnapshot(text = "Handicap"),
+                UiNodeSnapshot(text = "1 (-3.5)"),
+                UiNodeSnapshot(text = "2.15")
+            ),
+            wallMs = 1_766_130_300_000L
+        )
+        val r4619 = tracker.processSnapshot(q4At4619)
+        assertEquals(QuarterSegment.Q4, r4619.matchRecord!!.currentQuarter)
+
+        // Frame 4: Q4 at 46:45 — +3 Home, AND stale "2nd quarter" tab accidentally marked selected + bogus wall clock "20:45"
+        val q4WithStaleQ2TabAndBogusClock = makeSnapshot(
+            listOf(
+                UiNodeSnapshot(text = "Basketball. NBA 2K26. Cyber League. №40"),
+                UiNodeSnapshot(text = "\u2066120 : 121\u2069"),
+                UiNodeSnapshot(text = "time elapsed: "),
+                UiNodeSnapshot(text = "20:45"),
+                UiNodeSnapshot(text = "(\u206629-30, 28-31, 31-35, 32-25\u2069)"),
+                UiNodeSnapshot(text = "2nd quarter", isSelected = true),
+                UiNodeSnapshot(text = "Handicap"),
+                UiNodeSnapshot(text = "1 (-1.5)"),
+                UiNodeSnapshot(text = "1.77")
+            ),
+            wallMs = 1_766_130_325_000L
+        )
+        val r4645 = tracker.processSnapshot(q4WithStaleQ2TabAndBogusClock)
+        assertEquals(QuarterSegment.Q4, r4645.matchRecord!!.currentQuarter)
+        assertEquals(1, r4645.recordedScoringEvents)
+
+        // Frame 5: Q4 full time 48:00 (122:123 -> +2 Home, +2 Away) -> Q4 must also close!
+        val q4FullTime = makeSnapshot(
+            listOf(
+                UiNodeSnapshot(text = "Basketball. NBA 2K26. Cyber League. №40"),
+                UiNodeSnapshot(text = "\u2066122 : 123\u2069"),
+                UiNodeSnapshot(text = "time elapsed: 48:00"),
+                UiNodeSnapshot(text = "(\u206629-30, 28-31, 31-35, 34-27\u2069)")
+            ),
+            wallMs = 1_766_130_400_000L
+        )
+        val rFull = tracker.processSnapshot(q4FullTime)
+        assertEquals(QuarterSegment.Q4, rFull.matchRecord!!.currentQuarter)
+        assertEquals(2, rFull.recordedScoringEvents)
+
+        // ASSERTIONS:
+        // 1. ZERO scoring events leaked into Q2 after Q2 closed!
+        assertTrue(repo.getScoringEvents(matchId, QuarterSegment.Q2).isEmpty())
+        // 2. All late-Q4 scoring events (+3, +2, +2) landed strictly in Q4!
+        val q4Events = repo.getScoringEvents(matchId, QuarterSegment.Q4)
+        assertEquals(3, q4Events.size)
+        assertEquals(listOf(3, 2, 2), q4Events.map { it.pointsScored })
+        // 3. ZERO odds from 46:19+ leaked into closed Q2 (re-routed to OVERALL instead)!
+        assertEquals(q2OddsCountBeforeQ3, repo.getOddsHistory(matchId, QuarterSegment.Q2).size)
+        val overallOdds = repo.getOddsHistory(matchId, QuarterSegment.OVERALL)
+        assertTrue(overallOdds.any { it.selectionName == "1 (-3.5)" && it.oddsValueRaw == "2.15" })
+        assertTrue(overallOdds.any { it.selectionName == "1 (-1.5)" && it.oddsValueRaw == "1.77" })
+        // 4. Q1, Q2, Q3, and Q4 are ALL closed (endedWallMs != null), and Q2's timestamp stayed frozen!
+        val finalSummaries = repo.getQuarterSummaries(matchId).associateBy { it.quarter }
+        assertNotNull(finalSummaries[QuarterSegment.Q1]?.endedWallMs)
+        assertNotNull(finalSummaries[QuarterSegment.Q2]?.endedWallMs)
+        assertEquals(q2FrozenLastObs, finalSummaries[QuarterSegment.Q2]?.lastObservedWallMs)
+        assertNotNull(finalSummaries[QuarterSegment.Q3]?.endedWallMs)
+        assertNotNull(finalSummaries[QuarterSegment.Q4]?.endedWallMs)
+    }
+
     private class NoopStateController : MonitoringStateController {
         override fun observeStatus(): Flow<MonitoringStatusSnapshot> = flowOf(MonitoringStatusSnapshot())
         override fun updateServiceRunning(running: Boolean) {}

@@ -242,10 +242,10 @@ class MatchScreenParser @Inject constructor() {
                     labelNorm == "وقت بازی" || labelNorm == "time" ||
                     labelNorm.contains("time elapsed") || labelNorm.contains("زمان سپری") -> {
                     val elapsedLabeled = labelNorm.contains("time elapsed") || labelNorm.contains("زمان سپری")
-                    if (elapsedLabeled) isElapsedClock = true
                     if (sourceClock == null) {
                         val parsedClock = PersianTextNormalizer.parseSpacedClockMinuteSecond(valueTrimmed)
                         if (parsedClock != null) {
+                            if (elapsedLabeled) isElapsedClock = true
                             matchMinute = parsedClock.first
                             matchSecond = parsedClock.second
                             sourceClock = "${parsedClock.first.toString().padStart(2, '0')}:${parsedClock.second.toString().padStart(2, '0')}"
@@ -302,7 +302,6 @@ class MatchScreenParser @Inject constructor() {
             val elapsedIdx = lowerLine.indexOf("time elapsed").takeIf { it >= 0 }
                 ?: lowerLine.indexOf("زمان سپری").takeIf { it >= 0 }
             if (elapsedIdx != null) {
-                isElapsedClock = true
                 val afterKeyword = lowerLine.substring(elapsedIdx)
                 val inlineClock = PersianTextNormalizer.parseSpacedClockMinuteSecond(afterKeyword)
                 if (inlineClock != null) {
@@ -310,6 +309,7 @@ class MatchScreenParser @Inject constructor() {
                         clockLineIndices.add(idx)
                     }
                     if (sourceClock == null) {
+                        isElapsedClock = true
                         matchMinute = inlineClock.first
                         matchSecond = inlineClock.second
                         sourceClock = "${inlineClock.first.toString().padStart(2, '0')}:${inlineClock.second.toString().padStart(2, '0')}"
@@ -320,6 +320,7 @@ class MatchScreenParser @Inject constructor() {
                         clockLineIndices.add(idx)
                         clockLineIndices.add(idx + 1)
                         if (sourceClock == null) {
+                            isElapsedClock = true
                             matchMinute = parsedClock.first
                             matchSecond = parsedClock.second
                             sourceClock = "${parsedClock.first.toString().padStart(2, '0')}:${parsedClock.second.toString().padStart(2, '0')}"
@@ -338,6 +339,7 @@ class MatchScreenParser @Inject constructor() {
                                 clockLineIndices.add(idx + 2)
                                 clockLineIndices.add(idx + 3)
                                 if (sourceClock == null) {
+                                    isElapsedClock = true
                                     matchMinute = min
                                     matchSecond = sec
                                     sourceClock = "${min.toString().padStart(2, '0')}:${sec.toString().padStart(2, '0')}"
@@ -416,14 +418,22 @@ class MatchScreenParser @Inject constructor() {
                         }
                     }
                 } else if (quarter == QuarterSegment.UNKNOWN) {
-                    // Do NOT let an unselected horizontal quarter tab ("2nd quarter", "3rd quarter") or
-                    // an inline market section header ("2nd quarter" right above "Handicap") hijack the match's real quarter!
+                    // Do NOT let a horizontal market tab ("2nd quarter", "3rd quarter") or inline market section
+                    // header ("2nd quarter" right above "Handicap" or next to "Overtime" / filter chips) hijack
+                    // the match's real playing quarter, while still accepting standalone quarter badges like "کوارتر ۴"
+                    // next to score/clock fields.
                     val isStandaloneShortTab = detectStandaloneQuarterSectionHeader(line.trim(), rules) != null
+                    val prevNorm = if (idx > 0) PersianTextNormalizer.normalizePersianChars(lines[idx - 1]).lowercase().trim() else null
+                    val nextNorm = if (idx + 1 < lines.size) PersianTextNormalizer.normalizePersianChars(lines[idx + 1]).lowercase().trim() else null
                     val adjacentToQuarterOrMarket = isStandaloneShortTab && (
-                        (idx > 0 && detectStandaloneQuarterSectionHeader(lines[idx - 1].trim(), rules) != null) ||
+                        (idx > 0 && (
+                            detectStandaloneQuarterSectionHeader(lines[idx - 1].trim(), rules) != null ||
+                                (prevNorm != null && prevNorm in filterChipTokens)
+                            )) ||
                             (idx + 1 < lines.size && (
                                 detectStandaloneQuarterSectionHeader(lines[idx + 1].trim(), rules) != null ||
-                                    detectMarketSectionHeader(lines[idx + 1].trim()) != null
+                                    detectMarketSectionHeader(lines[idx + 1].trim()) != null ||
+                                    (nextNorm != null && nextNorm in filterChipTokens)
                                 ))
                         )
                     if (!adjacentToQuarterOrMarket) {
@@ -460,6 +470,7 @@ class MatchScreenParser @Inject constructor() {
                 if (idx in clockLineIndices || isPlayByPlayEventLine(line, rules)) continue
                 val normLine = PersianTextNormalizer.normalizeForNumericParsing(line).trim()
                 if (dateRegex.matches(normLine)) continue
+                if (sourceClock != null && normLine.replace(" ", "") == sourceClock.replace(" ", "")) continue
                 if (detectQuarter(line, rules).isConcreteQuarter() && explicitQuarterScores.containsKey(detectQuarter(line, rules))) {
                     continue
                 }
@@ -546,9 +557,10 @@ class MatchScreenParser @Inject constructor() {
 
         // Authoritative 12-minute basketball/cyber-league elapsed clock quarter rule:
         // 00:00..12:00 -> Q1, 12:01..24:00 -> Q2, 24:01..36:00 -> Q3, 36:01..48:00+ -> Q4.
-        // Whenever an explicit elapsed clock ("time elapsed" / "زمان سپری شده") is present,
-        // it ALWAYS overrides any stale tab label so late-Q4 points never mis-attribute to Q2/Q3.
-        if (isElapsedClock && matchMinute != null) {
+        // Any match clock > 12:00 in 12-minute quarters is guaranteed cumulative elapsed time even if
+        // the "time elapsed" label scrolled out of view in a collapsed header.
+        val effectiveElapsedClock = isElapsedClock || (matchMinute != null && matchMinute!! > 12)
+        if (effectiveElapsedClock && matchMinute != null) {
             val clockQuarter = inferQuarterFromElapsedClock(matchMinute!!, matchSecond ?: 0)
             if (clockQuarter.isConcreteQuarter()) {
                 quarter = clockQuarter
@@ -559,21 +571,39 @@ class MatchScreenParser @Inject constructor() {
             quarter = explicitQuarterScores.keys.last()
         }
 
-        // If 4 quarters are explicitly reported in the scoreboard breakdown "(q1, q2, q3, q4)",
-        // the match has reached at least Q4 even if the clock was momentarily hidden.
-        if (explicitQuarterScores.containsKey(QuarterSegment.Q4) && !isElapsedClock) {
-            quarter = QuarterSegment.Q4
+        // If the scoreboard breakdown "(q1, q2, ...)" already reports a higher concrete quarter
+        // (e.g., clock at 24:00 while Q3 has already begun "(29-30, 28-31, 0-1)", or 4 pairs in Q4),
+        // the match has definitely reached at least that quarter.
+        val highestExplicitQuarter = explicitQuarterScores.keys
+            .filter { it.isConcreteQuarter() }
+            .maxByOrNull { concreteQuarterRank(it) }
+        if (highestExplicitQuarter != null && concreteQuarterRank(highestExplicitQuarter) > concreteQuarterRank(quarter)) {
+            quarter = highestExplicitQuarter
         }
 
-        // Extract odds entries from LabeledPairs and raw lines, scoped to activeMarketQuarter if a quarter tab is selected
-        val oddsQuarter = activeMarketQuarter ?: quarter
+        // Never allow a stale past-quarter tab selection (e.g. "2nd quarter" left over when "4th quarter" closes at 46:19)
+        // to attribute live Q4 odds back into a finished quarter. Future quarter tabs (e.g. Q4 while in Q3) remain allowed.
+        val effectiveActiveMarketQuarter = if (
+            activeMarketQuarter != null &&
+            activeMarketQuarter.isConcreteQuarter() &&
+            quarter.isConcreteQuarter() &&
+            concreteQuarterRank(activeMarketQuarter) < concreteQuarterRank(quarter)
+        ) {
+            QuarterSegment.OVERALL
+        } else {
+            activeMarketQuarter
+        }
+
+        // Extract odds entries from LabeledPairs and raw lines, scoped to effectiveActiveMarketQuarter if a tab is selected
+        val oddsQuarter = effectiveActiveMarketQuarter ?: quarter
         val (oddsEntries, visibleMarketHeaders) = extractOddsEntries(
             labeledPairs = labeledPairs,
             lines = lines,
             rules = rules,
             oddsRegex = oddsRegex,
             activeQuarter = oddsQuarter,
-            hasExplicitSelectedQuarterTab = activeMarketQuarter != null,
+            matchPlayingQuarter = quarter,
+            hasExplicitSelectedQuarterTab = effectiveActiveMarketQuarter != null,
             homeTeam = homeTeam,
             awayTeam = awayTeam
         )
@@ -597,11 +627,11 @@ class MatchScreenParser @Inject constructor() {
             homeScore = homeScore,
             awayScore = awayScore,
             quarter = quarter,
-            activeMarketQuarter = activeMarketQuarter,
+            activeMarketQuarter = effectiveActiveMarketQuarter,
             status = status,
             sourceReportedDate = sourceDate,
             sourceReportedClock = sourceClock,
-            isElapsedClock = isElapsedClock,
+            isElapsedClock = effectiveElapsedClock,
             matchMinute = matchMinute,
             matchSecond = matchSecond,
             explicitQuarterScores = explicitQuarterScores,
@@ -620,6 +650,7 @@ class MatchScreenParser @Inject constructor() {
         rules: ParserRuleConfig,
         oddsRegex: Regex,
         activeQuarter: QuarterSegment,
+        matchPlayingQuarter: QuarterSegment,
         hasExplicitSelectedQuarterTab: Boolean,
         homeTeam: String?,
         awayTeam: String?
@@ -726,7 +757,12 @@ class MatchScreenParser @Inject constructor() {
                 if (!prevIsQuarterTab) {
                     val inlineSectionQuarter = detectStandaloneQuarterSectionHeader(line, rules)
                     if (inlineSectionQuarter != null) {
-                        currentSectionQuarter = inlineSectionQuarter
+                        // Never allow a leftover past-quarter tab (e.g., "2nd quarter" remaining above "Handicap"
+                        // after Q3/Q4 tabs disappear at 46:19) to re-route live odds into an already-closed quarter.
+                        val isStalePastQuarter = inlineSectionQuarter.isConcreteQuarter() &&
+                            matchPlayingQuarter.isConcreteQuarter() &&
+                            concreteQuarterRank(inlineSectionQuarter) < concreteQuarterRank(matchPlayingQuarter)
+                        currentSectionQuarter = if (isStalePastQuarter) QuarterSegment.OVERALL else inlineSectionQuarter
                         i += 1
                         continue
                     }
@@ -950,11 +986,15 @@ class MatchScreenParser @Inject constructor() {
         }
     }
 
+    private fun isOverallMarketTabLabel(normLower: String): Boolean =
+        normLower == "regular time" || normLower == "full time" || normLower == "including overtime" ||
+            normLower == "overtime" || normLower == "1st half" || normLower == "2nd half" ||
+            normLower == "کلی" || normLower == "شامل وقت اضافه" || normLower == "شا مل وقت اضافه" ||
+            normLower == "وقت اضافه" || normLower == "نیمه اول" || normLower == "نیمه دوم"
+
     private fun detectStandaloneQuarterSectionHeader(text: String, rules: ParserRuleConfig): QuarterSegment? {
         val norm = PersianTextNormalizer.normalizePersianChars(text).lowercase().trim()
-        if (norm == "regular time" || norm == "full time" || norm == "including overtime" ||
-            norm == "کلی" || norm == "شامل وقت اضافه" || norm == "شا مل وقت اضافه"
-        ) {
+        if (isOverallMarketTabLabel(norm)) {
             return QuarterSegment.OVERALL
         }
         val q = detectQuarter(text, rules)
@@ -971,13 +1011,19 @@ class MatchScreenParser @Inject constructor() {
             val q = detectQuarter(text, rules)
             if (q.isConcreteQuarter()) return q
             val norm = PersianTextNormalizer.normalizePersianChars(text).lowercase().trim()
-            if (norm == "regular time" || norm == "full time" || norm == "including overtime" ||
-                norm == "کلی" || norm == "شامل وقت اضافه" || norm == "شا مل وقت اضافه"
-            ) {
+            if (isOverallMarketTabLabel(norm)) {
                 return QuarterSegment.OVERALL
             }
         }
         return null
+    }
+
+    private fun concreteQuarterRank(quarter: QuarterSegment): Int = when (quarter) {
+        QuarterSegment.Q1 -> 1
+        QuarterSegment.Q2 -> 2
+        QuarterSegment.Q3 -> 3
+        QuarterSegment.Q4 -> 4
+        else -> 0
     }
 
     private fun inferQuarterFromElapsedClock(minute: Int, second: Int): QuarterSegment {
@@ -1217,7 +1263,10 @@ class MatchScreenParser @Inject constructor() {
     private fun detectQuarter(text: String, rules: ParserRuleConfig): QuarterSegment {
         val norm = PersianTextNormalizer.normalizePersianChars(text).lowercase()
         for ((segment, keywords) in rules.quarterKeywords) {
-            if (keywords.any { kw -> norm.contains(PersianTextNormalizer.normalizePersianChars(kw).lowercase()) }) {
+            if (keywords.any { kw ->
+                    containsKeywordSafely(norm, PersianTextNormalizer.normalizePersianChars(kw).lowercase())
+                }
+            ) {
                 return segment
             }
         }

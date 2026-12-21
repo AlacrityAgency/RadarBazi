@@ -405,8 +405,11 @@ fun MatchDetailScreen(
 
             val activeQuarterSummary = uiState.quarterSummaries.find { it.quarter == uiState.selectedSegment }
             if (uiState.selectedSegment.isConcreteQuarter()) {
+                val isClosedQuarter = activeQuarterSummary?.endedWallMs != null
                 val isCurrentlyPlayingQuarter =
-                    match.status == MatchStatus.IN_PROGRESS && match.currentQuarter == uiState.selectedSegment
+                    !isClosedQuarter &&
+                        match.status == MatchStatus.IN_PROGRESS &&
+                        match.currentQuarter == uiState.selectedSegment
                 item {
                     Card(
                         modifier = Modifier.fillMaxWidth(),
@@ -423,16 +426,20 @@ fun MatchDetailScreen(
                                     style = MaterialTheme.typography.titleMedium
                                 )
                                 StatusBadge(
-                                    text = if (isCurrentlyPlayingQuarter) "در حال انجام (متغیر)" else "نتیجه ثبت‌شده",
-                                    backgroundColor = if (isCurrentlyPlayingQuarter) {
-                                        MatchMonitorColors.WarningAmberBg
-                                    } else {
-                                        MaterialTheme.colorScheme.primaryContainer
+                                    text = when {
+                                        isClosedQuarter -> "بسته‌شده (نهایی)"
+                                        isCurrentlyPlayingQuarter -> "در حال انجام (متغیر)"
+                                        else -> "نتیجه ثبت‌شده"
                                     },
-                                    contentColor = if (isCurrentlyPlayingQuarter) {
-                                        MatchMonitorColors.WarningAmberText
-                                    } else {
-                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    backgroundColor = when {
+                                        isClosedQuarter -> MatchMonitorColors.SuccessGreenBg
+                                        isCurrentlyPlayingQuarter -> MatchMonitorColors.WarningAmberBg
+                                        else -> MaterialTheme.colorScheme.primaryContainer
+                                    },
+                                    contentColor = when {
+                                        isClosedQuarter -> MatchMonitorColors.SuccessGreenText
+                                        isCurrentlyPlayingQuarter -> MatchMonitorColors.WarningAmberText
+                                        else -> MaterialTheme.colorScheme.onPrimaryContainer
                                     }
                                 )
                             }
@@ -452,7 +459,7 @@ fun MatchDetailScreen(
                             )
                             KeyValueRow(
                                 "بازه مشاهده:",
-                                "${activeQuarterSummary?.startedWallIso?.let { it.substringAfter('T').take(8) } ?: "نامشخص"} تا ${activeQuarterSummary?.lastObservedWallIso?.let { it.substringAfter('T').take(8) } ?: "نامشخص"}",
+                                "${activeQuarterSummary?.startedWallIso?.let { it.substringAfter('T').take(8) } ?: "نامشخص"} تا ${(activeQuarterSummary?.endedWallIso ?: activeQuarterSummary?.lastObservedWallIso)?.let { it.substringAfter('T').take(8) } ?: "نامشخص"}",
                                 tabular = true
                             )
                         }

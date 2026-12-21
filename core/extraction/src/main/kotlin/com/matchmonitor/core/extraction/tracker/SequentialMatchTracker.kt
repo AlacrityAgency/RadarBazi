@@ -41,6 +41,7 @@ private data class MatchTrackerCacheEntry(
     var lastKnownHomeScore: Int?,
     var lastKnownAwayScore: Int?,
     var lastKnownQuarter: QuarterSegment,
+    var maxObservedElapsedSeconds: Int? = null,
     var nextScoringSequence: Int,
     var nextOddsSequence: Int,
     val seenExplicitSignatures: MutableSet<String>,
@@ -100,35 +101,47 @@ class SequentialMatchTracker @Inject constructor(
         if (!parsed.hasIdentifiableTeams) {
             val currentMatchId = activeMatchId
             val activeState = currentMatchId?.let { matchStates[it] }
+            val sanitizedParsed = if (activeState != null) sanitizeRegressedClock(parsed, activeState) else parsed
             val prevQuarter = activeState?.lastKnownQuarter ?: QuarterSegment.UNKNOWN
-            val resolvedQuarter = resolveMonotonicMatchQuarter(parsed, prevQuarter)
+            val resolvedQuarter = resolveMonotonicMatchQuarter(sanitizedParsed, prevQuarter)
 
             var scoringCount = 0
             var oddsCount = 0
             var resultingMatch = activeState?.match
 
+            val scoresMatchOngoingProgression = activeState != null &&
+                sanitizedParsed.homeScore != null &&
+                sanitizedParsed.awayScore != null &&
+                activeState.lastKnownHomeScore != null &&
+                activeState.lastKnownAwayScore != null &&
+                sanitizedParsed.homeScore >= activeState.lastKnownHomeScore!! &&
+                sanitizedParsed.awayScore >= activeState.lastKnownAwayScore!! &&
+                (sanitizedParsed.homeScore - activeState.lastKnownHomeScore!!) <= 15 &&
+                (sanitizedParsed.awayScore - activeState.lastKnownAwayScore!!) <= 15
+
             val isCollapsedActiveMatchScreen = currentMatchId != null &&
                 activeState != null &&
-                parsed.homeScore != null &&
-                parsed.awayScore != null &&
+                sanitizedParsed.homeScore != null &&
+                sanitizedParsed.awayScore != null &&
                 (
-                    parsed.sourceReportedClock != null ||
-                        parsed.activeMarketQuarter != null ||
-                        parsed.oddsEntries.isNotEmpty() ||
-                        parsed.explicitQuarterScores.isNotEmpty()
+                    sanitizedParsed.sourceReportedClock != null ||
+                        sanitizedParsed.activeMarketQuarter != null ||
+                        sanitizedParsed.oddsEntries.isNotEmpty() ||
+                        sanitizedParsed.explicitQuarterScores.isNotEmpty() ||
+                        scoresMatchOngoingProgression
                     )
 
             if (isCollapsedActiveMatchScreen && currentMatchId != null && activeState != null) {
                 val mergedStatus = when {
-                    parsed.status == MatchStatus.FINISHED -> MatchStatus.FINISHED
+                    sanitizedParsed.status == MatchStatus.FINISHED -> MatchStatus.FINISHED
                     activeState.match.status == MatchStatus.FINISHED -> MatchStatus.FINISHED
-                    parsed.status == MatchStatus.IN_PROGRESS -> MatchStatus.IN_PROGRESS
+                    sanitizedParsed.status == MatchStatus.IN_PROGRESS -> MatchStatus.IN_PROGRESS
                     else -> activeState.match.status
                 }
-                val mergedHomeScore = parsed.homeScore ?: activeState.match.homeScore
-                val mergedAwayScore = parsed.awayScore ?: activeState.match.awayScore
-                val mergedClock = parsed.sourceReportedClock ?: activeState.match.sourceReportedClock
-                val mergedDate = parsed.sourceReportedDate ?: activeState.match.sourceReportedDate
+                val mergedHomeScore = sanitizedParsed.homeScore ?: activeState.match.homeScore
+                val mergedAwayScore = sanitizedParsed.awayScore ?: activeState.match.awayScore
+                val mergedClock = sanitizedParsed.sourceReportedClock ?: activeState.match.sourceReportedClock
+                val mergedDate = sanitizedParsed.sourceReportedDate ?: activeState.match.sourceReportedDate
 
                 val updatedMatch = activeState.match.copy(
                     status = mergedStatus,
@@ -149,8 +162,8 @@ class SequentialMatchTracker @Inject constructor(
                     matchId = currentMatchId,
                     prevQuarter = prevQuarter,
                     resolvedQuarter = resolvedQuarter,
-                    isFinished = mergedStatus == MatchStatus.FINISHED,
-                    explicitQuarterScores = parsed.explicitQuarterScores,
+                    isFinished = mergedStatus == MatchStatus.FINISHED || isElapsedClockAtFullTime(sanitizedParsed),
+                    explicitQuarterScores = sanitizedParsed.explicitQuarterScores,
                     now = now
                 )
                 scoringCount = recordScoringEvents(
@@ -158,11 +171,11 @@ class SequentialMatchTracker @Inject constructor(
                     sessionId = sessionId,
                     state = activeState,
                     updatedMatch = updatedMatch,
-                    parsed = parsed,
+                    parsed = sanitizedParsed,
                     resolvedQuarter = resolvedQuarter,
                     now = now
                 )
-                if (parsed.oddsEntries.isNotEmpty()) {
+                if (sanitizedParsed.oddsEntries.isNotEmpty()) {
                     val scoreSnapshot = formatScoreClockContext(
                         clock = mergedClock ?: mergedDate,
                         homeScore = mergedHomeScore,
@@ -172,7 +185,7 @@ class SequentialMatchTracker @Inject constructor(
                         matchId = currentMatchId,
                         sessionId = sessionId,
                         state = activeState,
-                        entries = parsed.oddsEntries,
+                        entries = sanitizedParsed.oddsEntries,
                         resolvedQuarter = resolvedQuarter,
                         now = now,
                         sourceReportedTime = scoreSnapshot,
@@ -181,22 +194,23 @@ class SequentialMatchTracker @Inject constructor(
                     )
                 }
                 activeState.match = updatedMatch
-                if (parsed.homeScore != null) activeState.lastKnownHomeScore = parsed.homeScore
-                if (parsed.awayScore != null) activeState.lastKnownAwayScore = parsed.awayScore
+                if (sanitizedParsed.homeScore != null) activeState.lastKnownHomeScore = sanitizedParsed.homeScore
+                if (sanitizedParsed.awayScore != null) activeState.lastKnownAwayScore = sanitizedParsed.awayScore
                 activeState.lastKnownQuarter = resolvedQuarter
+                recordMaxElapsedSeconds(activeState, sanitizedParsed)
                 stateController.updateActiveMatch(updatedMatch)
                 resultingMatch = updatedMatch
-            } else if (currentMatchId != null && activeState != null && parsed.oddsEntries.isNotEmpty()) {
+            } else if (currentMatchId != null && activeState != null && sanitizedParsed.oddsEntries.isNotEmpty()) {
                 val scoreSnapshot = formatScoreClockContext(
-                    clock = parsed.sourceReportedClock ?: activeState.match.sourceReportedClock ?: parsed.sourceReportedDate,
-                    homeScore = parsed.homeScore ?: activeState.lastKnownHomeScore,
-                    awayScore = parsed.awayScore ?: activeState.lastKnownAwayScore
+                    clock = sanitizedParsed.sourceReportedClock ?: activeState.match.sourceReportedClock ?: sanitizedParsed.sourceReportedDate,
+                    homeScore = sanitizedParsed.homeScore ?: activeState.lastKnownHomeScore,
+                    awayScore = sanitizedParsed.awayScore ?: activeState.lastKnownAwayScore
                 )
                 oddsCount = recordOddsEntries(
                     matchId = currentMatchId,
                     sessionId = sessionId,
                     state = activeState,
-                    entries = parsed.oddsEntries,
+                    entries = sanitizedParsed.oddsEntries,
                     resolvedQuarter = resolvedQuarter,
                     now = now,
                     sourceReportedTime = scoreSnapshot,
@@ -214,12 +228,12 @@ class SequentialMatchTracker @Inject constructor(
                     quarter = resolvedQuarter,
                     sourceMethod = snapshot.sourceMethod,
                     packageName = snapshot.packageName,
-                    rawText = parsed.rawText,
-                    labeledPairs = parsed.labeledPairs,
+                    rawText = sanitizedParsed.rawText,
+                    labeledPairs = sanitizedParsed.labeledPairs,
                     observedWallMs = now.wallMs,
                     observedWallIso = now.wallIso,
                     observedMonoNs = now.monoNs,
-                    sourceReportedTime = parsed.sourceReportedClock ?: parsed.sourceReportedDate
+                    sourceReportedTime = sanitizedParsed.sourceReportedClock ?: sanitizedParsed.sourceReportedDate
                 )
             )
             return@withLock IngestionResult(
@@ -248,21 +262,22 @@ class SequentialMatchTracker @Inject constructor(
             now = now
         )
 
+        val sanitizedParsed = sanitizeRegressedClock(parsed, state)
         val prevQuarter = state.lastKnownQuarter
-        val resolvedQuarter = resolveMonotonicMatchQuarter(parsed, prevQuarter)
+        val resolvedQuarter = resolveMonotonicMatchQuarter(sanitizedParsed, prevQuarter)
 
         val mergedStatus = when {
-            parsed.status == MatchStatus.FINISHED -> MatchStatus.FINISHED
+            sanitizedParsed.status == MatchStatus.FINISHED -> MatchStatus.FINISHED
             state.match.status == MatchStatus.FINISHED -> MatchStatus.FINISHED
-            parsed.status == MatchStatus.IN_PROGRESS -> MatchStatus.IN_PROGRESS
+            sanitizedParsed.status == MatchStatus.IN_PROGRESS -> MatchStatus.IN_PROGRESS
             else -> state.match.status
         }
 
-        val mergedHomeScore = parsed.homeScore ?: state.match.homeScore
-        val mergedAwayScore = parsed.awayScore ?: state.match.awayScore
-        val mergedDate = parsed.sourceReportedDate ?: state.match.sourceReportedDate
-        val mergedClock = parsed.sourceReportedClock ?: state.match.sourceReportedClock
-        val mergedTitle = parsed.title ?: state.match.title.ifBlank {
+        val mergedHomeScore = sanitizedParsed.homeScore ?: state.match.homeScore
+        val mergedAwayScore = sanitizedParsed.awayScore ?: state.match.awayScore
+        val mergedDate = sanitizedParsed.sourceReportedDate ?: state.match.sourceReportedDate
+        val mergedClock = sanitizedParsed.sourceReportedClock ?: state.match.sourceReportedClock
+        val mergedTitle = sanitizedParsed.title ?: state.match.title.ifBlank {
             "${state.match.homeTeamName} - ${state.match.awayTeamName}"
         }
 
@@ -307,8 +322,8 @@ class SequentialMatchTracker @Inject constructor(
             matchId = matchId,
             prevQuarter = prevQuarter,
             resolvedQuarter = resolvedQuarter,
-            isFinished = mergedStatus == MatchStatus.FINISHED,
-            explicitQuarterScores = parsed.explicitQuarterScores,
+            isFinished = mergedStatus == MatchStatus.FINISHED || isElapsedClockAtFullTime(sanitizedParsed),
+            explicitQuarterScores = sanitizedParsed.explicitQuarterScores,
             now = now
         )
 
@@ -318,7 +333,7 @@ class SequentialMatchTracker @Inject constructor(
             sessionId = sessionId,
             state = state,
             updatedMatch = updatedMatch,
-            parsed = parsed,
+            parsed = sanitizedParsed,
             resolvedQuarter = resolvedQuarter,
             now = now
         )
@@ -333,19 +348,20 @@ class SequentialMatchTracker @Inject constructor(
             matchId = matchId,
             sessionId = sessionId,
             state = state,
-            entries = parsed.oddsEntries,
+            entries = sanitizedParsed.oddsEntries,
             resolvedQuarter = resolvedQuarter,
             now = now,
             sourceReportedTime = scoreClockContext,
             allowRemovalDetection = true,
-            visibleMarketHeaders = parsed.visibleMarketHeaders
+            visibleMarketHeaders = sanitizedParsed.visibleMarketHeaders
         )
 
         // Update state cache after event detection
         state.match = updatedMatch
-        if (parsed.homeScore != null) state.lastKnownHomeScore = parsed.homeScore
-        if (parsed.awayScore != null) state.lastKnownAwayScore = parsed.awayScore
+        if (sanitizedParsed.homeScore != null) state.lastKnownHomeScore = sanitizedParsed.homeScore
+        if (sanitizedParsed.awayScore != null) state.lastKnownAwayScore = sanitizedParsed.awayScore
         state.lastKnownQuarter = resolvedQuarter
+        recordMaxElapsedSeconds(state, sanitizedParsed)
 
         activeMatchId = matchId
         stateController.updateActiveMatch(updatedMatch)
@@ -360,12 +376,12 @@ class SequentialMatchTracker @Inject constructor(
                 quarter = resolvedQuarter,
                 sourceMethod = snapshot.sourceMethod,
                 packageName = snapshot.packageName,
-                rawText = parsed.rawText,
-                labeledPairs = parsed.labeledPairs,
+                rawText = sanitizedParsed.rawText,
+                labeledPairs = sanitizedParsed.labeledPairs,
                 observedWallMs = now.wallMs,
                 observedWallIso = now.wallIso,
                 observedMonoNs = now.monoNs,
-                sourceReportedTime = parsed.sourceReportedClock ?: parsed.sourceReportedDate
+                sourceReportedTime = sanitizedParsed.sourceReportedClock ?: sanitizedParsed.sourceReportedDate
             )
         )
 
@@ -409,11 +425,17 @@ class SequentialMatchTracker @Inject constructor(
                 .map { buildExplicitSignature(it.quarter, it.teamSide, it.pointsScored, it.matchMinute, it.matchSecond, it.rawSourceText) }
                 .toMutableSet()
 
+            val existingElapsedSec = existingInRepo.sourceReportedClock
+                ?.let { PersianTextNormalizer.parseSpacedClockMinuteSecond(it) }
+                ?.takeIf { it.first > 12 }
+                ?.let { it.first * 60 + it.second }
+
             val entry = MatchTrackerCacheEntry(
                 match = existingInRepo,
                 lastKnownHomeScore = existingInRepo.homeScore,
                 lastKnownAwayScore = existingInRepo.awayScore,
                 lastKnownQuarter = existingInRepo.currentQuarter,
+                maxObservedElapsedSeconds = existingElapsedSec,
                 nextScoringSequence = maxEventSeq + 1,
                 nextOddsSequence = maxOddsSeq + 1,
                 seenExplicitSignatures = seenSignatures
@@ -472,8 +494,24 @@ class SequentialMatchTracker @Inject constructor(
             .associateBy { it.quarter }
             .toMutableMap()
 
-        // Close out previous concrete quarter first and keep closed state in summaries map
-        if (prevQuarter.isConcreteQuarter() && resolvedQuarter.isConcreteQuarter() && prevQuarter != resolvedQuarter) {
+        val resolvedRank = concreteQuarterRank(resolvedQuarter)
+
+        // Close out ALL earlier concrete quarters (rank < resolvedRank), not just prevQuarter,
+        // so Q1/Q2/Q3 can never remain unclosed (endedWallMs == null) after the match advances.
+        if (resolvedRank > 1) {
+            for ((q, existingSummary) in summaries.toMap()) {
+                val qRank = concreteQuarterRank(q)
+                if (qRank in 1 until resolvedRank && existingSummary.endedWallMs == null) {
+                    val closed = existingSummary.copy(
+                        endedWallMs = existingSummary.lastObservedWallMs.takeIf { it > 0L } ?: now.wallMs,
+                        endedWallIso = existingSummary.lastObservedWallIso.ifBlank { now.wallIso },
+                        endedMonoNs = existingSummary.lastObservedMonoNs.takeIf { it > 0L } ?: now.monoNs
+                    )
+                    matchRepository.upsertQuarterSummary(closed)
+                    summaries[q] = closed
+                }
+            }
+        } else if (prevQuarter.isConcreteQuarter() && resolvedQuarter.isConcreteQuarter() && prevQuarter != resolvedQuarter) {
             summaries[prevQuarter]?.let { prevSummary ->
                 if (prevSummary.endedWallMs == null) {
                     val closedPrev = prevSummary.copy(
@@ -487,18 +525,46 @@ class SequentialMatchTracker @Inject constructor(
             }
         }
 
-        // Upsert explicit per-quarter scores ONLY if visibly reported on screen,
-        // preserving any closed ended* timestamps on that quarter summary.
+        // Upsert explicit per-quarter scores ONLY if visibly reported on screen.
+        // Past/closed quarters (rank < resolvedRank) stay strictly closed and never keep advancing
+        // lastObservedWallMs into later quarters unless their official score actually changed.
         for ((q, scorePair) in explicitQuarterScores) {
             if (!q.isConcreteQuarter()) continue
+            val qRank = concreteQuarterRank(q)
+            val isPastQuarter = resolvedRank > 0 && qRank in 1 until resolvedRank
+            val shouldBeClosed = isPastQuarter || isFinished
             val existing = summaries[q]
             val summary = if (existing != null) {
+                val scoreChanged = existing.homeQuarterScore != scorePair.first ||
+                    existing.awayQuarterScore != scorePair.second
+                val alreadyClosed = existing.endedWallMs != null
+                if (isPastQuarter && alreadyClosed && !scoreChanged) {
+                    continue
+                }
+                val closedWallMs = when {
+                    existing.endedWallMs != null -> existing.endedWallMs
+                    shouldBeClosed -> if (isPastQuarter && existing.lastObservedWallMs > 0L) existing.lastObservedWallMs else now.wallMs
+                    else -> null
+                }
+                val closedWallIso = when {
+                    existing.endedWallIso != null -> existing.endedWallIso
+                    shouldBeClosed -> if (isPastQuarter && existing.lastObservedWallIso.isNotBlank()) existing.lastObservedWallIso else now.wallIso
+                    else -> null
+                }
+                val closedMonoNs = when {
+                    existing.endedMonoNs != null -> existing.endedMonoNs
+                    shouldBeClosed -> if (isPastQuarter && existing.lastObservedMonoNs > 0L) existing.lastObservedMonoNs else now.monoNs
+                    else -> null
+                }
                 existing.copy(
                     homeQuarterScore = scorePair.first,
                     awayQuarterScore = scorePair.second,
-                    lastObservedWallMs = now.wallMs,
-                    lastObservedWallIso = now.wallIso,
-                    lastObservedMonoNs = now.monoNs
+                    lastObservedWallMs = if (isPastQuarter && alreadyClosed) existing.lastObservedWallMs else now.wallMs,
+                    lastObservedWallIso = if (isPastQuarter && alreadyClosed) existing.lastObservedWallIso else now.wallIso,
+                    lastObservedMonoNs = if (isPastQuarter && alreadyClosed) existing.lastObservedMonoNs else now.monoNs,
+                    endedWallMs = closedWallMs,
+                    endedWallIso = closedWallIso,
+                    endedMonoNs = closedMonoNs
                 )
             } else {
                 MatchQuarterSummary(
@@ -512,7 +578,10 @@ class SequentialMatchTracker @Inject constructor(
                     startedMonoNs = now.monoNs,
                     lastObservedWallMs = now.wallMs,
                     lastObservedWallIso = now.wallIso,
-                    lastObservedMonoNs = now.monoNs
+                    lastObservedMonoNs = now.monoNs,
+                    endedWallMs = if (shouldBeClosed) now.wallMs else null,
+                    endedWallIso = if (shouldBeClosed) now.wallIso else null,
+                    endedMonoNs = if (shouldBeClosed) now.monoNs else null
                 )
             }
             matchRepository.upsertQuarterSummary(summary)
@@ -549,6 +618,22 @@ class SequentialMatchTracker @Inject constructor(
                 )
             }
             matchRepository.upsertQuarterSummary(summary)
+            summaries[resolvedQuarter] = summary
+        }
+
+        // When match finishes (or reaches full time 48:00), ensure every open concrete quarter is definitively closed.
+        if (isFinished) {
+            for ((q, existingSummary) in summaries.toMap()) {
+                if (q.isConcreteQuarter() && existingSummary.endedWallMs == null) {
+                    val closed = existingSummary.copy(
+                        endedWallMs = now.wallMs,
+                        endedWallIso = now.wallIso,
+                        endedMonoNs = now.monoNs
+                    )
+                    matchRepository.upsertQuarterSummary(closed)
+                    summaries[q] = closed
+                }
+            }
         }
     }
 
@@ -565,7 +650,16 @@ class SequentialMatchTracker @Inject constructor(
         val explicitSidesCovered = mutableSetOf<TeamSide>()
 
         for (line in parsed.explicitScoringLines) {
-            val lineQuarter = if (line.quarter != QuarterSegment.UNKNOWN) line.quarter else resolvedQuarter
+            val rawLineQuarter = if (line.quarter != QuarterSegment.UNKNOWN) line.quarter else resolvedQuarter
+            val lineQuarter = if (
+                rawLineQuarter.isConcreteQuarter() &&
+                resolvedQuarter.isConcreteQuarter() &&
+                concreteQuarterRank(rawLineQuarter) < concreteQuarterRank(resolvedQuarter)
+            ) {
+                resolvedQuarter
+            } else {
+                rawLineQuarter
+            }
             val sig = buildExplicitSignature(
                 quarter = lineQuarter,
                 teamSide = line.teamSide,
@@ -683,11 +777,24 @@ class SequentialMatchTracker @Inject constructor(
         var recorded = 0
         val currentByScope = linkedMapOf<Pair<QuarterSegment, String>, MutableSet<String>>()
 
+        val resolvedRank = concreteQuarterRank(resolvedQuarter)
         for (entry in entries) {
-            val targetQuarter = entry.quarter ?: if (resolvedQuarter.isConcreteQuarter()) {
+            val rawTargetQuarter = entry.quarter ?: if (resolvedQuarter.isConcreteQuarter()) {
                 resolvedQuarter
             } else {
                 QuarterSegment.OVERALL
+            }
+            // Closed-quarter write guard: once a match has moved to a later quarter (e.g., Q4 at 46:19),
+            // live odds can NEVER belong to an already-finished quarter (Q1/Q2/Q3). Re-route leaked past-quarter
+            // odds to OVERALL while still allowing future quarter tabs (e.g., Q4 odds while match is in Q3).
+            val targetQuarter = if (
+                resolvedRank > 1 &&
+                rawTargetQuarter.isConcreteQuarter() &&
+                concreteQuarterRank(rawTargetQuarter) in 1 until resolvedRank
+            ) {
+                QuarterSegment.OVERALL
+            } else {
+                rawTargetQuarter
             }
             val scopeKey = targetQuarter to entry.marketName
             currentByScope.getOrPut(scopeKey) { linkedSetOf() }.add(entry.selectionName)
@@ -801,17 +908,60 @@ class SequentialMatchTracker @Inject constructor(
         return "${quarter.name}|${teamSide.name}|${pointsScored ?: "null"}|${minute ?: "null"}:${second ?: "null"}|$normText"
     }
 
+    private fun sanitizeRegressedClock(
+        parsed: ParsedScreenResult,
+        state: MatchTrackerCacheEntry
+    ): ParsedScreenResult {
+        if (!parsed.isElapsedClock || parsed.matchMinute == null) return parsed
+        val maxPrev = state.maxObservedElapsedSeconds ?: return parsed
+        val incomingSec = parsed.matchMinute * 60 + (parsed.matchSecond ?: 0)
+        // Reject bogus large backwards elapsed-clock jumps (e.g. 46:19 -> 20:45 phone/wall clock leak)
+        if (incomingSec + 15 < maxPrev) {
+            return parsed.copy(
+                sourceReportedClock = null,
+                isElapsedClock = false,
+                matchMinute = null,
+                matchSecond = null,
+                quarter = state.lastKnownQuarter
+            )
+        }
+        return parsed
+    }
+
+    private fun recordMaxElapsedSeconds(
+        state: MatchTrackerCacheEntry,
+        parsed: ParsedScreenResult
+    ) {
+        if (parsed.isElapsedClock && parsed.matchMinute != null) {
+            val sec = parsed.matchMinute * 60 + (parsed.matchSecond ?: 0)
+            val currentMax = state.maxObservedElapsedSeconds
+            if (currentMax == null || sec >= currentMax) {
+                state.maxObservedElapsedSeconds = sec
+            }
+        }
+    }
+
+    private fun isElapsedClockAtFullTime(parsed: ParsedScreenResult): Boolean =
+        parsed.isElapsedClock &&
+            parsed.matchMinute != null &&
+            (parsed.matchMinute * 60 + (parsed.matchSecond ?: 0)) >= 48 * 60
+
     private fun resolveMonotonicMatchQuarter(
         parsed: ParsedScreenResult,
         prevQuarter: QuarterSegment
     ): QuarterSegment {
-        val candidate = parsed.quarter
-        if (candidate == QuarterSegment.UNKNOWN) return prevQuarter
-        // Elapsed clock ("time elapsed" / "زمان سپری شده") is authoritative (0..12 Q1, 12..24 Q2, 24..36 Q3, 36..48 Q4).
-        if (parsed.isElapsedClock && parsed.matchMinute != null) {
-            return candidate
+        val explicitMax = parsed.explicitQuarterScores.keys
+            .filter { it.isConcreteQuarter() }
+            .maxByOrNull { concreteQuarterRank(it) }
+        var candidate = parsed.quarter
+        if (explicitMax != null && concreteQuarterRank(explicitMax) > concreteQuarterRank(candidate)) {
+            candidate = explicitMax
         }
-        // Prevent transient tab glitches from regressing a match backwards (e.g., Q4 -> Q2/Q3 when Q4 odds close).
+        if (candidate == QuarterSegment.UNKNOWN) return prevQuarter
+
+        // Unconditional monotonic quarter guard: once a match reaches Q3 or Q4 (e.g. 46:19),
+        // it must NEVER regress backwards into a closed quarter (Q1/Q2/Q3), even if a transient
+        // tab or clock glitch briefly emits an earlier value.
         val prevRank = concreteQuarterRank(prevQuarter)
         val candRank = concreteQuarterRank(candidate)
         if (prevRank > 0 && candRank in 1 until prevRank) {
