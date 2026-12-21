@@ -101,11 +101,7 @@ class SequentialMatchTracker @Inject constructor(
             val currentMatchId = activeMatchId
             val activeState = currentMatchId?.let { matchStates[it] }
             val prevQuarter = activeState?.lastKnownQuarter ?: QuarterSegment.UNKNOWN
-            val resolvedQuarter = if (parsed.quarter != QuarterSegment.UNKNOWN) {
-                parsed.quarter
-            } else {
-                prevQuarter
-            }
+            val resolvedQuarter = resolveMonotonicMatchQuarter(parsed, prevQuarter)
 
             var scoringCount = 0
             var oddsCount = 0
@@ -253,11 +249,7 @@ class SequentialMatchTracker @Inject constructor(
         )
 
         val prevQuarter = state.lastKnownQuarter
-        val resolvedQuarter = if (parsed.quarter != QuarterSegment.UNKNOWN) {
-            parsed.quarter
-        } else {
-            prevQuarter
-        }
+        val resolvedQuarter = resolveMonotonicMatchQuarter(parsed, prevQuarter)
 
         val mergedStatus = when {
             parsed.status == MatchStatus.FINISHED -> MatchStatus.FINISHED
@@ -807,6 +799,33 @@ class SequentialMatchTracker @Inject constructor(
     ): String {
         val normText = PersianTextNormalizer.normalizePersianChars(rawText).trim().lowercase()
         return "${quarter.name}|${teamSide.name}|${pointsScored ?: "null"}|${minute ?: "null"}:${second ?: "null"}|$normText"
+    }
+
+    private fun resolveMonotonicMatchQuarter(
+        parsed: ParsedScreenResult,
+        prevQuarter: QuarterSegment
+    ): QuarterSegment {
+        val candidate = parsed.quarter
+        if (candidate == QuarterSegment.UNKNOWN) return prevQuarter
+        // Elapsed clock ("time elapsed" / "زمان سپری شده") is authoritative (0..12 Q1, 12..24 Q2, 24..36 Q3, 36..48 Q4).
+        if (parsed.isElapsedClock && parsed.matchMinute != null) {
+            return candidate
+        }
+        // Prevent transient tab glitches from regressing a match backwards (e.g., Q4 -> Q2/Q3 when Q4 odds close).
+        val prevRank = concreteQuarterRank(prevQuarter)
+        val candRank = concreteQuarterRank(candidate)
+        if (prevRank > 0 && candRank in 1 until prevRank) {
+            return prevQuarter
+        }
+        return candidate
+    }
+
+    private fun concreteQuarterRank(quarter: QuarterSegment): Int = when (quarter) {
+        QuarterSegment.Q1 -> 1
+        QuarterSegment.Q2 -> 2
+        QuarterSegment.Q3 -> 3
+        QuarterSegment.Q4 -> 4
+        else -> 0
     }
 
     private fun formatScoreClockContext(

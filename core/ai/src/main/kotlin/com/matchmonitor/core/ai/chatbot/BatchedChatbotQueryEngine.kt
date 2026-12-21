@@ -13,6 +13,9 @@ import com.matchmonitor.core.model.ChatRole
 import com.matchmonitor.core.model.ChatbotAnswer
 import com.matchmonitor.core.model.ChatbotEngine
 import com.matchmonitor.core.model.SecretStore
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -30,7 +33,7 @@ class BatchedChatbotQueryEngine @Inject constructor(
         scopeMatchIds: List<String>,
         batchSize: Int,
         onBatchProgress: (current: Int, total: Int) -> Unit
-    ): ChatbotAnswer {
+    ): ChatbotAnswer = withContext(Dispatchers.Default) {
         val cleanQuestion = question.trim().ifBlank {
             "تحلیل جامع مسابقات ثبت‌شده شامل ترتیب امتیازها، فواصل زمانی، ۲ و ۳ امتیازی و روند ضرایب را ارائه بده."
         }
@@ -40,7 +43,7 @@ class BatchedChatbotQueryEngine @Inject constructor(
         val orderedMatchIds = readStore.getOrderedMatchIds(scopeMatchIds)
         if (orderedMatchIds.isEmpty()) {
             onBatchProgress(0, 0)
-            return ChatbotAnswer(
+            return@withContext ChatbotAnswer(
                 content = "هیچ مسابقه‌ای در محدوده انتخابی ثبت نشده است. لطفاً ابتدا پایش را اجرا کنید یا داده‌های شبیه‌ساز را بارگذاری نمایید.",
                 providerUsed = LOCAL_FALLBACK_PROVIDER,
                 isLocalFallback = true,
@@ -86,8 +89,10 @@ class BatchedChatbotQueryEngine @Inject constructor(
             scopeMatchIds = scopeMatchIds
         )
 
-        val activeProvider = providerConfigRepository.getDefaultActiveProvider()
-        val apiKey = activeProvider?.let { secretStore.getSecret(it.apiKeyAlias) }?.trim().orEmpty()
+        val activeProvider = runCatching { providerConfigRepository.getDefaultActiveProvider() }.getOrNull()
+        val apiKey = activeProvider?.let {
+            runCatching { secretStore.getSecret(it.apiKeyAlias) }.getOrNull()
+        }?.trim().orEmpty()
         val hasUsableProvider = activeProvider != null &&
             activeProvider.isEnabled &&
             (apiKey.isNotBlank() ||
@@ -107,7 +112,7 @@ class BatchedChatbotQueryEngine @Inject constructor(
                 batchCount = totalBatches,
                 fallbackReason = fallbackReason
             )
-            return ChatbotAnswer(
+            return@withContext ChatbotAnswer(
                 content = localReport,
                 providerUsed = LOCAL_FALLBACK_PROVIDER,
                 isLocalFallback = true,
@@ -134,8 +139,19 @@ class BatchedChatbotQueryEngine @Inject constructor(
                 systemPrompt = STRICT_SYSTEM_PROMPT,
                 messages = recentTurns + AiMessage(ChatRole.USER, userPrompt)
             )
-            val result = adapter.complete(activeProvider, apiKey, request)
-            return if (result.isSuccess) {
+            val result = try {
+                adapter.complete(activeProvider, apiKey, request)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                com.matchmonitor.core.model.AiCompletionResult(
+                    isSuccess = false,
+                    providerName = activeProvider.displayName,
+                    modelUsed = activeProvider.modelId,
+                    errorMessage = "خطای غیرمنتظره در فراخوانی مدل: ${t.message ?: t::class.simpleName}"
+                )
+            }
+            return@withContext if (result.isSuccess) {
                 val modelLabel = result.modelUsed ?: activeProvider.modelId
                 ChatbotAnswer(
                     content = result.content,
@@ -201,7 +217,7 @@ class BatchedChatbotQueryEngine @Inject constructor(
                 batchCount = totalBatches,
                 fallbackReason = lastError ?: "خطا در ارتباط با ارائه‌دهنده هوش مصنوعی"
             )
-            return ChatbotAnswer(
+            return@withContext ChatbotAnswer(
                 content = localReport,
                 providerUsed = LOCAL_FALLBACK_PROVIDER,
                 isLocalFallback = true,
@@ -224,9 +240,20 @@ class BatchedChatbotQueryEngine @Inject constructor(
             systemPrompt = STRICT_SYSTEM_PROMPT,
             messages = recentTurns + AiMessage(ChatRole.USER, synthesisPrompt)
         )
-        val synthesisResult = adapter.complete(activeProvider, apiKey, synthesisRequest)
+        val synthesisResult = try {
+            adapter.complete(activeProvider, apiKey, synthesisRequest)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            com.matchmonitor.core.model.AiCompletionResult(
+                isSuccess = false,
+                providerName = activeProvider.displayName,
+                modelUsed = activeProvider.modelId,
+                errorMessage = "خطای غیرمنتظره در ترکیب نهایی: ${t.message ?: t::class.simpleName}"
+            )
+        }
 
-        return if (synthesisResult.isSuccess) {
+        return@withContext if (synthesisResult.isSuccess) {
             val modelLabel = synthesisResult.modelUsed ?: activeProvider.modelId
             ChatbotAnswer(
                 content = synthesisResult.content,

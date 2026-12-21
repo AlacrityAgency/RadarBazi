@@ -55,8 +55,10 @@ internal object AnalyticsDigestFormatter {
 
         if (includeDetailedEvents) {
             if (report.eventsByObservationOrder.isNotEmpty()) {
-                sb.appendLine("- ترتیب رویدادهای امتیاز (مشاهده / ساعت بازی):")
-                report.eventsByObservationOrder.forEachIndexed { idx, ev ->
+                val totalEv = report.eventsByObservationOrder.size
+                val shownEv = report.eventsByObservationOrder.take(MAX_DETAILED_SCORING_EVENTS)
+                sb.appendLine("- ترتیب رویدادهای امتیاز (مشاهده / ساعت بازی — نمایش ${shownEv.size} از $totalEv):")
+                shownEv.forEachIndexed { idx, ev ->
                     val clock = formatClock(ev.matchMinute, ev.matchSecond)
                     val pts = ev.pointsScored?.let { "+$it" } ?: UNKNOWN
                     val scoreSnap = if (ev.homeScoreAfter != null || ev.awayScoreAfter != null) {
@@ -66,13 +68,17 @@ internal object AnalyticsDigestFormatter {
                         "  ${idx + 1}. [${ev.quarter.toPersianLabel()}] ${ev.scoringTeamName} (${ev.teamSide.toPersianLabel()}) امتیاز=$pts ساعت=$clock نتیجه=$scoreSnap زمان=${ev.observedWallIso}"
                     )
                 }
+                if (totalEv > shownEv.size) {
+                    sb.appendLine("  ... و ${totalEv - shownEv.size} رویداد امتیاز دیگر در پایگاه داده ثبت شده است.")
+                }
             } else {
                 sb.appendLine("- رویداد امتیاز: ثبت نشده")
             }
 
             if (report.interScoreIntervals.isNotEmpty()) {
-                sb.appendLine("- فواصل زمانی بین امتیازها:")
-                report.interScoreIntervals.forEachIndexed { idx, iv ->
+                val shownIntervals = report.interScoreIntervals.take(MAX_DETAILED_INTERVALS)
+                sb.appendLine("- فواصل زمانی بین امتیازها (نمایش ${shownIntervals.size} از ${report.interScoreIntervals.size}):")
+                shownIntervals.forEachIndexed { idx, iv ->
                     sb.appendLine(
                         "  ${idx + 1}. ${iv.earlierTeam} -> ${iv.laterTeam}: مشاهده=${iv.displayDuration} | ساعت‌بازی=${iv.matchClockDisplay}"
                     )
@@ -93,7 +99,8 @@ internal object AnalyticsDigestFormatter {
                             sb.appendLine(
                                 "  * [${t.quarter.toPersianLabel()}] جدول ${t.marketName}: ${t.sideOneHeader} (${t.sideOneOptionCount} متغیر، ${t.sideOneTotalRecords} ثبت) | ${t.sideTwoHeader} (${t.sideTwoOptionCount} متغیر، ${t.sideTwoTotalRecords} ثبت)"
                             )
-                            for (row in t.pairedRows) {
+                            val shownRows = t.pairedRows.take(MAX_PAIRED_ROWS_IN_DIGEST)
+                            for (row in shownRows) {
                                 val leftStr = row.sideOne?.let {
                                     "${it.selectionName}=${it.latestOddsRaw} (ثبت=${it.totalRecords}، تغییر=${it.valueChangeCount}، شروع=${it.firstOddsRaw})"
                                 } ?: "—"
@@ -102,8 +109,11 @@ internal object AnalyticsDigestFormatter {
                                 } ?: "—"
                                 sb.appendLine("    ردیف ${row.rowIndex}: $leftStr  ||  $rightStr")
                             }
+                            if (t.pairedRows.size > shownRows.size) {
+                                sb.appendLine("    ... و ${t.pairedRows.size - shownRows.size} ردیف متغیر دیگر در این جدول.")
+                            }
                         } else {
-                            val itemsStr = t.flatOutcomes.joinToString(" | ") {
+                            val itemsStr = t.flatOutcomes.take(MAX_PAIRED_ROWS_IN_DIGEST).joinToString(" | ") {
                                 "${it.selectionName}=${it.latestOddsRaw} (ثبت=${it.totalRecords}، تغییر=${it.valueChangeCount})"
                             }
                             sb.appendLine("  * [${t.quarter.toPersianLabel()}] ${t.marketName}: $itemsStr")
@@ -111,8 +121,22 @@ internal object AnalyticsDigestFormatter {
                     }
                 }
 
-                sb.appendLine("- تاریخچه زمانی تغییرات ضرایب:")
-                report.chronologicalOddsChanges.forEachIndexed { idx, oc ->
+                val allOdds = report.chronologicalOddsChanges
+                val shownOdds = if (allOdds.size <= MAX_DETAILED_ODDS_LINES) {
+                    allOdds
+                } else {
+                    val topDeltaIds = allOdds
+                        .filter { it.numericDelta != null }
+                        .sortedByDescending { kotlin.math.abs(it.numericDelta!!) }
+                        .take(MAX_DETAILED_ODDS_LINES / 2)
+                        .map { it.odds.oddsId }
+                        .toSet()
+                    val tailIds = allOdds.takeLast(MAX_DETAILED_ODDS_LINES / 2).map { it.odds.oddsId }.toSet()
+                    val keepIds = topDeltaIds + tailIds
+                    allOdds.filter { it.odds.oddsId in keepIds }.take(MAX_DETAILED_ODDS_LINES)
+                }
+                sb.appendLine("- تاریخچه زمانی تغییرات ضرایب (نمایش ${shownOdds.size} رکورد کلیدی از مجموع ${allOdds.size}):")
+                shownOdds.forEachIndexed { idx, oc ->
                     val prev = oc.odds.previousOddsRaw ?: UNKNOWN
                     val deltaStr = oc.numericDelta?.let { formatSignedDouble(it) } ?: UNKNOWN
                     val sameOptInterval = formatInterval(oc.intervalSincePrevSameOptionMs, oc.intervalSincePrevSameOptionPrecision)
@@ -121,17 +145,22 @@ internal object AnalyticsDigestFormatter {
                         "  ${idx + 1}. [${oc.odds.quarter.toPersianLabel()}] ${oc.odds.marketName}/${oc.odds.selectionName}: $prev -> ${oc.odds.newOddsRaw} (تغییر=$deltaStr, بازی=$scoreCtx, فاصله‌گزینه=$sameOptInterval, زمان=${oc.odds.observedWallIso})"
                     )
                 }
+                if (allOdds.size > shownOdds.size) {
+                    sb.appendLine("  ... مجموعاً ${allOdds.size} رکورد ضریب در دیتابیس حفظ شده است.")
+                }
             } else {
                 sb.appendLine("- تاریخچه ضرایب: ثبت نشده")
             }
 
-            val nonEmptyCorrelations = report.scoringOddsCorrelations.filter { it.correlatedOdds.isNotEmpty() }
+            val nonEmptyCorrelations = report.scoringOddsCorrelations
+                .filter { it.correlatedOdds.isNotEmpty() }
+                .take(MAX_CORRELATION_EVENTS)
             if (nonEmptyCorrelations.isNotEmpty()) {
                 sb.appendLine("- همزمانی امتیاز و تغییر ضریب (پنجره ۶۰ ثانیه):")
                 for (corr in nonEmptyCorrelations) {
                     val ev = corr.scoringEvent
                     val evClock = formatClock(ev.matchMinute, ev.matchSecond)
-                    val pairs = corr.correlatedOdds.joinToString("; ") { c ->
+                    val pairs = corr.correlatedOdds.take(MAX_CORRELATED_ODDS_PER_EVENT).joinToString("; ") { c ->
                         val dirLabel = when (c.direction) {
                             CorrelationDirection.BEFORE_SCORE -> "قبل از امتیاز"
                             CorrelationDirection.AT_SCORE -> "هم‌زمان"
@@ -259,7 +288,12 @@ internal object AnalyticsDigestFormatter {
         }
         sb.appendLine()
         sb.appendLine("توضیح دقت داده‌ها: تمامی فیلدهای ثبت‌نشده با برچسب «$UNKNOWN» نمایش داده شده‌اند و هیچ مقداری حدس زده نشده است.")
-        return sb.toString().trimEnd()
+        val result = sb.toString().trimEnd()
+        return if (result.length > MAX_FALLBACK_CHARS) {
+            result.take(MAX_FALLBACK_CHARS) + "\n\n... (ادامه گزارش برای جلوگیری از سنگین‌شدن نمایش خلاصه شد؛ تمام داده‌های خام در دیتابیس محفوظ‌اند.)"
+        } else {
+            result
+        }
     }
 
     private fun formatScorerShort(scorer: ScorerSummary?): String {
@@ -291,4 +325,11 @@ internal object AnalyticsDigestFormatter {
         String.format(Locale.US, "%+.3f", value)
 
     private const val UNKNOWN = MatchAnalyticsCalculator.UNKNOWN_LABEL
+    private const val MAX_DETAILED_SCORING_EVENTS = 140
+    private const val MAX_DETAILED_INTERVALS = 60
+    private const val MAX_PAIRED_ROWS_IN_DIGEST = 25
+    private const val MAX_DETAILED_ODDS_LINES = 80
+    private const val MAX_CORRELATION_EVENTS = 35
+    private const val MAX_CORRELATED_ODDS_PER_EVENT = 4
+    private const val MAX_FALLBACK_CHARS = 24_000
 }

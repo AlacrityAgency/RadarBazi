@@ -147,6 +147,18 @@ class LiveMemoryStore @Inject constructor() {
         state.value = LiveSnapshot()
     }
 
+    suspend fun deleteMatch(matchId: String) = mutex.withLock {
+        val current = state.value
+        val nextMatches = current.matches.toMutableMap().apply { remove(matchId) }
+        state.value = current.copy(
+            matches = nextMatches,
+            quarters = current.quarters.filterValues { it.matchId != matchId },
+            scoringEvents = current.scoringEvents.filterNot { it.matchId == matchId },
+            oddsHistory = current.oddsHistory.filterNot { it.matchId == matchId },
+            observations = current.observations.filterNot { it.matchId == matchId }
+        )
+    }
+
     suspend fun upsertMatch(match: MatchRecord, config: RetentionConfig) = mutex.withLock {
         val current = state.value
         val existingByKey = current.matches.values.firstOrNull {

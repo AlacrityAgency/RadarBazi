@@ -1,5 +1,7 @@
 package com.matchmonitor.app.ui.screens
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -9,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -27,9 +30,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -37,9 +42,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.matchmonitor.app.ui.components.LiveRamWarningBanner
 import com.matchmonitor.app.ui.components.PersianConsentDialog
 import com.matchmonitor.app.ui.theme.MatchMonitorColors
+import com.matchmonitor.app.util.MatchDataExporter
 import com.matchmonitor.app.viewmodel.RetentionSettingsUiState
 import com.matchmonitor.app.viewmodel.RetentionSettingsViewModel
 import com.matchmonitor.core.model.RetentionMode
+import kotlinx.coroutines.launch
 
 @Composable
 fun RetentionSettingsRoute(
@@ -47,12 +54,54 @@ fun RetentionSettingsRoute(
     viewModel: RetentionSettingsViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var pendingSaveJson by remember { mutableStateOf<String?>(null) }
+
+    val saveLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        val json = pendingSaveJson
+        pendingSaveJson = null
+        if (uri != null && json != null) {
+            scope.launch {
+                val res = MatchDataExporter.writeJsonToUri(context, uri, json)
+                viewModel.setStatusMessage(
+                    if (res.isSuccess) "فایل پشتیبان تمام داده‌ها با موفقیت در حافظه گوشی ذخیره شد."
+                    else "خطا در ذخیره فایل: ${res.exceptionOrNull()?.message ?: "نامشخص"}"
+                )
+            }
+        }
+    }
+
     RetentionSettingsScreen(
         uiState = uiState,
         onSwitchToArchive = viewModel::switchToArchive,
         onConfirmSwitchToLive = viewModel::confirmSwitchToLive,
         onSaveRetentionAndCaps = viewModel::updateRetentionAndCaps,
         onDeleteAllData = viewModel::deleteAllMonitoringData,
+        onShareAllData = {
+            scope.launch {
+                runCatching { viewModel.buildAllDataExport() }.onSuccess { (fileName, json) ->
+                    val res = MatchDataExporter.shareJsonFile(context, fileName, json)
+                    if (res.isFailure) {
+                        viewModel.setStatusMessage("خطا در اشتراک‌گذاری: ${res.exceptionOrNull()?.message ?: "نامشخص"}")
+                    }
+                }.onFailure { err ->
+                    viewModel.setStatusMessage("خطا در آماده‌سازی خروجی: ${err.message ?: "نامشخص"}")
+                }
+            }
+        },
+        onSaveAllData = {
+            scope.launch {
+                runCatching { viewModel.buildAllDataExport() }.onSuccess { (fileName, json) ->
+                    pendingSaveJson = json
+                    saveLauncher.launch(fileName)
+                }.onFailure { err ->
+                    viewModel.setStatusMessage("خطا در آماده‌سازی خروجی: ${err.message ?: "نامشخص"}")
+                }
+            }
+        },
         onBack = onBack
     )
 }
@@ -65,7 +114,9 @@ fun RetentionSettingsScreen(
     onSaveRetentionAndCaps: (days: Int, maxObs: Int, maxMatches: Int, maxChat: Int) -> Unit,
     onDeleteAllData: () -> Unit,
     onBack: (() -> Unit)? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onShareAllData: (() -> Unit)? = null,
+    onSaveAllData: (() -> Unit)? = null
 ) {
     var retentionDaysText by remember { mutableStateOf(uiState.config.archiveRetentionDays.toString()) }
     var maxObsText by remember { mutableStateOf(uiState.config.liveMaxObservations.toString()) }
@@ -227,6 +278,52 @@ fun RetentionSettingsScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text("ذخیره تنظیمات نگهداری")
+                }
+            }
+        }
+
+        // Export & Share All Data
+        if (onShareAllData != null || onSaveAllData != null) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "اشتراک‌گذاری و ذخیره پشتیبان داده‌ها",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Text(
+                        text = "تمام مسابقات، کوارترهای ۱ تا ۴، رویدادهای امتیازگیری و تاریخچه ضرایب را به‌صورت فایل JSON استاندارد ذخیره کنید یا در تلگرام، واتساپ و سایر برنامه‌ها به اشتراک بگذارید.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (onShareAllData != null) {
+                            Button(
+                                onClick = onShareAllData,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                            ) {
+                                Text("اشتراک‌گذاری فایل")
+                            }
+                        }
+                        if (onSaveAllData != null) {
+                            OutlinedButton(
+                                onClick = onSaveAllData,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                            ) {
+                                Text("ذخیره در گوشی")
+                            }
+                        }
+                    }
                 }
             }
         }

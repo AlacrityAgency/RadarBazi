@@ -56,6 +56,7 @@ interface MatchRepository : AnalyticsReadStore {
     suspend fun clearChatMessages()
 
     suspend fun purgeExpiredArchiveData(nowWallMs: Long): Int
+    suspend fun deleteMatch(matchId: String) {}
     suspend fun deleteAllMonitoringData()
     suspend fun clearLiveMemory()
     suspend fun getDataEpoch(): Long = 0L

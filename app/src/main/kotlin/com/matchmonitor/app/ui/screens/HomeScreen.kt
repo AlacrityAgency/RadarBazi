@@ -1,6 +1,7 @@
 package com.matchmonitor.app.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -116,6 +118,7 @@ fun HomeScreen(
     var showAccessibilityDisclosure by remember { mutableStateOf(false) }
     var showOcrDisclosure by remember { mutableStateOf(false) }
     var showEndLiveConfirm by remember { mutableStateOf(false) }
+    var showPackagesList by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier
@@ -178,56 +181,109 @@ fun HomeScreen(
             }
         }
 
-        // Monitoring Control Card
+        // Monitoring Control Card (clean, uncluttered, large 48dp touch targets)
         Card(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
         ) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(text = "کنترل نشست پایش", style = MaterialTheme.typography.titleMedium)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(text = "کنترل نشست پایش", style = MaterialTheme.typography.titleMedium)
+                    val sessionLabel = when (uiState.activeSession?.status?.name) {
+                        "ACTIVE" -> "فعال"
+                        "PAUSED" -> "متوقف موقت"
+                        else -> "آماده شروع"
+                    }
+                    StatusBadge(
+                        text = sessionLabel,
+                        backgroundColor = if (uiState.activeSession?.status?.name == "ACTIVE") {
+                            MatchMonitorColors.SuccessGreenBg
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant
+                        },
+                        contentColor = if (uiState.activeSession?.status?.name == "ACTIVE") {
+                            MatchMonitorColors.SuccessGreenText
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                    )
+                }
 
-                KeyValueRow(
-                    label = "برنامه‌های هدف:",
-                    value = uiState.monitoringConfig.targetPackages.joinToString("، ").ifBlank { "تعریف‌نشده" }
-                )
+                // Primary 2-button action row (large, clear 48dp buttons)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = onStartMonitoring,
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                    ) {
+                        Text("شروع پایش")
+                    }
+                    OutlinedButton(
+                        onClick = onStopCapture,
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                    ) {
+                        Text("توقف موقت پایش")
+                    }
+                }
+
+                OutlinedButton(
+                    onClick = { showEndLiveConfirm = true },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 44.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MatchMonitorColors.WarningRedBorder)
+                ) {
+                    Text("پایان نشست و پاک‌سازی RAM")
+                }
+
+                // Compact target apps summary (tap to inspect full package list)
+                val pkgCount = uiState.monitoringConfig.targetPackages.size
                 val activeBrowsers = MonitoringConfig.SUPPORTED_BROWSER_PRESETS
                     .filter { it.packageName in uiState.monitoringConfig.targetPackages }
                     .map { it.displayLabelFa }
-                KeyValueRow(
-                    label = "پایش مرورگر (وب‌سایت):",
-                    value = if (activeBrowsers.isEmpty()) {
-                        "غیرفعال"
-                    } else {
-                        val domainSuffix = if (uiState.monitoringConfig.allowedBrowserDomains.isNotEmpty()) {
-                            " — فیلتر دامنه فعال (${uiState.monitoringConfig.allowedBrowserDomains.size})"
-                        } else {
-                            " — بدون فیلتر دامنه"
-                        }
-                        activeBrowsers.joinToString("، ") + domainSuffix
-                    }
-                )
-                KeyValueRow(
-                    label = "وضعیت نشست جاری:",
-                    value = uiState.activeSession?.status?.name ?: "بدون نشست فعال"
-                )
-
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { showPackagesList = !showPackagesList }
+                        .padding(vertical = 2.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Button(onClick = onStartMonitoring) {
-                        Text("شروع پایش")
-                    }
-                    OutlinedButton(onClick = onStopCapture) {
-                        Text("توقف موقت پایش")
-                    }
-                    OutlinedButton(
-                        onClick = { showEndLiveConfirm = true },
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MatchMonitorColors.WarningRedBorder)
-                    ) {
-                        Text("پایان نشست و پاک‌سازی RAM")
-                    }
+                    Text(
+                        text = "برنامه‌های هدف: $pkgCount مورد (1xBet${if (activeBrowsers.isNotEmpty()) " + مرورگر" else ""})",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = if (showPackagesList) "بستن ▲" else "جزئیات ▼",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MatchMonitorColors.Primary
+                    )
+                }
+                if (showPackagesList) {
+                    KeyValueRow(
+                        label = "پکیج‌ها:",
+                        value = uiState.monitoringConfig.targetPackages.joinToString("، ").ifBlank { "تعریف‌نشده" }
+                    )
+                    KeyValueRow(
+                        label = "مرورگر:",
+                        value = if (activeBrowsers.isEmpty()) {
+                            "غیرفعال"
+                        } else {
+                            activeBrowsers.joinToString("، ") + " (فیلتر دامنه: ${uiState.monitoringConfig.allowedBrowserDomains.size})"
+                        }
+                    )
                 }
             }
         }

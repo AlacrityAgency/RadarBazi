@@ -110,7 +110,7 @@ class AppEndToEndIntegrationTest {
         }
         assertEquals(2, simState.lastSimulationSummary!!.distinctMatchIds.size)
 
-        val matchesVm = MatchesViewModel(matchRepository)
+        val matchesVm = MatchesViewModel(matchRepository, stateController)
         val matches = withTimeout(10_000L) {
             matchesVm.uiState.first { it.items.size == 2 }
         }
@@ -125,6 +125,7 @@ class AppEndToEndIntegrationTest {
 
         val detailVm = MatchDetailViewModel(
             matchRepository = matchRepository,
+            stateController = stateController,
             savedStateHandle = SavedStateHandle(mapOf("matchId" to gorganMatchId))
         )
         val detailOverall = withTimeout(10_000L) {

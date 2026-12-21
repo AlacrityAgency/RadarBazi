@@ -285,6 +285,76 @@ class XbetLiveEnglishDumpTest {
         assertEquals("2 (6.5)", q2Handicap.pairedRows[0].sideTwo?.selectionName)
     }
 
+    @Test
+    fun lateQuarter4PointsStayInQ4EvenWhenQ4OddsDisappearAndStaleQuarterTabsAppear() = runBlocking {
+        val repo = InMemoryRepo()
+        val tracker = SequentialMatchTracker(
+            parser = parser,
+            matchRepository = repo,
+            clockProvider = object : ClockProvider {
+                override fun now() = TimeSnapshot(1_766_120_000_000L, "2026-12-20T04:00:00.000Z", 1L)
+            },
+            stateController = NoopStateController()
+        )
+
+        // Frame 1: Q4 at 45:10, 95:92, Q4 odds already removed by 1xBet, only "2nd quarter" / "3rd quarter" tabs left in bar!
+        val q4Frame1 = makeSnapshot(
+            listOf(
+                UiNodeSnapshot(text = "Basketball. NBA 2K26. Cyber League. №35"),
+                UiNodeSnapshot(text = "Including Overtime"),
+                UiNodeSnapshot(text = "Denver Nuggets (cyber)"),
+                UiNodeSnapshot(text = "\u206695 : 92\u2069"),
+                UiNodeSnapshot(text = "time elapsed: "),
+                UiNodeSnapshot(text = "45"),
+                UiNodeSnapshot(text = ":"),
+                UiNodeSnapshot(text = "10"),
+                UiNodeSnapshot(text = "Detroit Pistons (cyber)"),
+                UiNodeSnapshot(text = "Including Overtime, (\u206622-26, 27-26, 28-24, 18-16\u2069)"),
+                UiNodeSnapshot(text = "All markets"),
+                UiNodeSnapshot(text = "Including Overtime", isSelected = true),
+                UiNodeSnapshot(text = "2nd quarter", isSelected = false),
+                UiNodeSnapshot(text = "3rd quarter", isSelected = false)
+            ),
+            wallMs = 1_766_120_001_000L
+        )
+        val r1 = tracker.processSnapshot(q4Frame1)
+        assertNotNull(r1.matchRecord)
+        assertEquals(QuarterSegment.Q4, r1.matchRecord!!.currentQuarter)
+        val matchId = r1.matchRecord!!.matchId
+
+        // Frame 2: Late Q4 3-pointer at 46:35 (98:92) while user is NOT on Q4 tab -> MUST attribute to Q4 (NOT Q2 or Q3!)
+        val q4Frame2 = makeSnapshot(
+            listOf(
+                UiNodeSnapshot(text = "Basketball. NBA 2K26. Cyber League. №35"),
+                UiNodeSnapshot(text = "\u206698 : 92\u2069"),
+                UiNodeSnapshot(text = "(\u206622-26, 27-26, 28-24, 21-16\u2069). time elapsed:  46:35"),
+                UiNodeSnapshot(text = "Including Overtime", isSelected = true),
+                UiNodeSnapshot(text = "2nd quarter", isSelected = false),
+                UiNodeSnapshot(text = "3rd quarter", isSelected = false)
+            ),
+            wallMs = 1_766_120_015_000L
+        )
+        val r2 = tracker.processSnapshot(q4Frame2)
+        assertEquals(1, r2.recordedScoringEvents)
+        assertEquals(QuarterSegment.Q4, r2.matchRecord!!.currentQuarter)
+
+        val events = repo.getScoringEvents(matchId)
+        assertEquals(1, events.size)
+        assertEquals(QuarterSegment.Q4, events[0].quarter)
+        assertEquals(3, events[0].pointsScored)
+        assertEquals(46, events[0].matchMinute)
+        assertEquals(35, events[0].matchSecond)
+
+        // Verify Q4 summary dynamically updated to 21-16 while Q1..Q3 kept exact final quarter scores
+        val quarters = repo.getQuarterSummaries(matchId).associateBy { it.quarter }
+        assertEquals(22, quarters[QuarterSegment.Q1]?.homeQuarterScore)
+        assertEquals(26, quarters[QuarterSegment.Q1]?.awayQuarterScore)
+        assertEquals(27, quarters[QuarterSegment.Q2]?.homeQuarterScore)
+        assertEquals(28, quarters[QuarterSegment.Q3]?.homeQuarterScore)
+        assertEquals(21, quarters[QuarterSegment.Q4]?.homeQuarterScore)
+        assertEquals(16, quarters[QuarterSegment.Q4]?.awayQuarterScore)
+    }
+
     private class NoopStateController : MonitoringStateController {
         override fun observeStatus(): Flow<MonitoringStatusSnapshot> = flowOf(MonitoringStatusSnapshot())
         override fun updateServiceRunning(running: Boolean) {}

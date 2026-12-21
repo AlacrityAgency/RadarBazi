@@ -3,6 +3,7 @@ package com.matchmonitor.app.viewmodel
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.matchmonitor.app.util.MatchDataExporter
 import com.matchmonitor.core.data.worker.ArchiveCleanupScheduler
 import com.matchmonitor.core.model.MatchRepository
 import com.matchmonitor.core.model.RetentionConfig
@@ -98,6 +99,13 @@ class RetentionSettingsViewModel @Inject constructor(
             }
             isBusyFlow.value = false
         }
+    }
+
+    suspend fun buildAllDataExport(): Pair<String, String> =
+        MatchDataExporter.buildExportJson(matchRepository, matchId = null)
+
+    fun setStatusMessage(message: String?) {
+        statusMessageFlow.value = message
     }
 
     fun clearMessage() {

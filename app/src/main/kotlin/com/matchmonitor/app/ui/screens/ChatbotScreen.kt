@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AssistChip
@@ -34,6 +35,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -148,14 +150,22 @@ fun ChatbotScreen(
                     expanded = matchDropdownExpanded,
                     onDismissRequest = { matchDropdownExpanded = false }
                 ) {
-                    uiState.matches.forEach { m ->
+                    if (uiState.matches.isEmpty()) {
                         DropdownMenuItem(
-                            text = { Text("${m.homeTeamName} - ${m.awayTeamName}") },
-                            onClick = {
-                                matchDropdownExpanded = false
-                                onSelectMatch(m.matchId)
-                            }
+                            text = { Text("هنوز مسابقه‌ای ثبت نشده است") },
+                            onClick = { matchDropdownExpanded = false },
+                            enabled = false
                         )
+                    } else {
+                        uiState.matches.forEach { m ->
+                            DropdownMenuItem(
+                                text = { Text("${m.homeTeamName} - ${m.awayTeamName}") },
+                                onClick = {
+                                    matchDropdownExpanded = false
+                                    onSelectMatch(m.matchId)
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -202,6 +212,12 @@ fun ChatbotScreen(
         }
 
         // Messages List
+        val listState = rememberLazyListState()
+        LaunchedEffect(uiState.messages.size) {
+            if (uiState.messages.isNotEmpty()) {
+                runCatching { listState.animateScrollToItem(uiState.messages.lastIndex) }
+            }
+        }
         if (uiState.messages.isEmpty()) {
             EmptyStateCard(
                 title = "آماده تحلیل فقط‌خواندنی داده‌ها",
@@ -210,6 +226,7 @@ fun ChatbotScreen(
             )
         } else {
             LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
@@ -367,8 +384,12 @@ private fun FormattedMarkdownContent(
     textColor: Color
 ) {
     val lines = remember(markdown) { markdown.replace("\r\n", "\n").split("\n") }
+    var expanded by remember(markdown) { mutableStateOf(false) }
+    val maxInitialLines = 90
+    val visibleLines = if (expanded || lines.size <= maxInitialLines) lines else lines.take(maxInitialLines)
+
     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        for (rawLine in lines) {
+        for (rawLine in visibleLines) {
             val trimmed = rawLine.trim()
             when {
                 trimmed.isEmpty() -> Spacer(modifier = Modifier.height(2.dp))
@@ -419,6 +440,17 @@ private fun FormattedMarkdownContent(
                         color = textColor
                     )
                 }
+            }
+        }
+        if (lines.size > maxInitialLines) {
+            TextButton(onClick = { expanded = !expanded }) {
+                Text(
+                    text = if (expanded) {
+                        "جمع کردن متن"
+                    } else {
+                        "نمایش ادامه پاسخ (${lines.size - maxInitialLines} خط دیگر)"
+                    }
+                )
             }
         }
     }

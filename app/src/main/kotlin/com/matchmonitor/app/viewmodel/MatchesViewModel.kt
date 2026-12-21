@@ -2,16 +2,20 @@ package com.matchmonitor.app.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.matchmonitor.app.util.MatchDataExporter
 import com.matchmonitor.core.model.MatchRecord
 import com.matchmonitor.core.model.MatchRepository
 import com.matchmonitor.core.model.MatchStatus
+import com.matchmonitor.core.model.MonitoringStateController
 import com.matchmonitor.core.model.PersianTextNormalizer
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 data class MatchListItemUi(
@@ -24,24 +28,27 @@ data class MatchesUiState(
     val searchQuery: String = "",
     val statusFilter: MatchStatus? = null,
     val totalMatchesCount: Int = 0,
-    val items: List<MatchListItemUi> = emptyList()
+    val items: List<MatchListItemUi> = emptyList(),
+    val feedbackMessage: String? = null
 )
 
 @HiltViewModel
 class MatchesViewModel @Inject constructor(
-    matchRepository: MatchRepository
+    private val matchRepository: MatchRepository,
+    private val stateController: MonitoringStateController
 ) : ViewModel() {
 
     private val searchQueryFlow = MutableStateFlow("")
     private val statusFilterFlow = MutableStateFlow<MatchStatus?>(null)
+    private val feedbackFlow = MutableStateFlow<String?>(null)
 
     val uiState: StateFlow<MatchesUiState> = combine(
         matchRepository.observeMatches(),
         matchRepository.observeScoringEvents(null),
         matchRepository.observeOddsHistory(null),
-        searchQueryFlow,
-        statusFilterFlow
-    ) { matches, events, odds, query, statusFilter ->
+        combine(searchQueryFlow, statusFilterFlow, feedbackFlow) { q, st, fb -> Triple(q, st, fb) }
+    ) { matches, events, odds, controls ->
+        val (query, statusFilter, feedback) = controls
         val eventsByMatch = events.groupingBy { it.matchId }.eachCount()
         val oddsByMatch = odds.groupingBy { it.matchId }.eachCount()
         val normalizedQuery = PersianTextNormalizer.canonicalTeamKey(query)
@@ -77,7 +84,8 @@ class MatchesViewModel @Inject constructor(
             searchQuery = query,
             statusFilter = statusFilter,
             totalMatchesCount = matches.size,
-            items = filtered
+            items = filtered,
+            feedbackMessage = feedback
         )
     }.stateIn(
         scope = viewModelScope,
@@ -91,5 +99,33 @@ class MatchesViewModel @Inject constructor(
 
     fun updateStatusFilter(status: MatchStatus?) {
         statusFilterFlow.value = status
+    }
+
+    fun deleteMatch(matchId: String) {
+        viewModelScope.launch {
+            runCatching { matchRepository.deleteMatch(matchId) }
+            if (stateController.observeStatus().firstOrNull()?.activeMatch?.matchId == matchId) {
+                stateController.updateActiveMatch(null)
+            }
+            feedbackFlow.value = "مسابقه انتخاب‌شده از دیتابیس حذف شد."
+        }
+    }
+
+    fun deleteAllData() {
+        viewModelScope.launch {
+            runCatching { matchRepository.deleteAllMonitoringData() }
+            stateController.updateActiveMatch(null)
+            feedbackFlow.value = "تمام داده‌های مسابقات، امتیازها و ضرایب پاک‌سازی شدند."
+        }
+    }
+
+    suspend fun buildAllMatchesExport(): Pair<String, String> =
+        MatchDataExporter.buildExportJson(matchRepository, matchId = null)
+
+    suspend fun buildSingleMatchExport(matchId: String): Pair<String, String> =
+        MatchDataExporter.buildExportJson(matchRepository, matchId = matchId)
+
+    fun setFeedback(message: String?) {
+        feedbackFlow.value = message
     }
 }

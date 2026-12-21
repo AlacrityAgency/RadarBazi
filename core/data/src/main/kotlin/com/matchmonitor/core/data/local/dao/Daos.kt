@@ -86,6 +86,9 @@ interface MatchDao {
     )
     suspend fun deleteExpiredInactive(cutoffWallMs: Long): Int
 
+    @Query("DELETE FROM matches WHERE match_id = :matchId")
+    suspend fun deleteById(matchId: String): Int
+
     @Query("DELETE FROM matches")
     suspend fun deleteAll(): Int
 }
@@ -122,6 +125,9 @@ interface MatchQuarterDao {
             update(entity.copy(id = existing.id))
         }
     }
+
+    @Query("DELETE FROM match_quarters WHERE match_id = :matchId")
+    suspend fun deleteForMatch(matchId: String): Int
 
     @Query("DELETE FROM match_quarters")
     suspend fun deleteAll(): Int
@@ -170,6 +176,9 @@ interface ScoringEventDao {
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertIgnore(entity: ScoringEventEntity)
+
+    @Query("DELETE FROM scoring_events WHERE match_id = :matchId")
+    suspend fun deleteForMatch(matchId: String): Int
 
     @Query("DELETE FROM scoring_events")
     suspend fun deleteAll(): Int
@@ -237,6 +246,9 @@ interface OddsHistoryDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertIgnore(entity: OddsHistoryEntity)
 
+    @Query("DELETE FROM odds_history WHERE match_id = :matchId")
+    suspend fun deleteForMatch(matchId: String): Int
+
     @Query("DELETE FROM odds_history")
     suspend fun deleteAll(): Int
 }
@@ -269,6 +281,9 @@ interface ObservationDao {
         """
     )
     suspend fun deleteExpiredInactive(cutoffWallMs: Long): Int
+
+    @Query("DELETE FROM observations WHERE match_id = :matchId")
+    suspend fun deleteForMatch(matchId: String): Int
 
     @Query("DELETE FROM observations")
     suspend fun deleteAll(): Int

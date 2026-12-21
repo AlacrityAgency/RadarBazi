@@ -109,20 +109,22 @@ class ChatbotViewModel @Inject constructor(
             }.getOrNull()
 
             val userTs = clockProvider.now()
-            matchRepository.appendChatMessage(
-                ChatMessageRecord(
-                    messageId = UUID.randomUUID().toString(),
-                    sessionId = activeSessionId,
-                    scopeMatchIds = scopeIds,
-                    role = ChatRole.USER,
-                    content = question,
-                    providerUsed = null,
-                    batchCount = 0,
-                    createdWallMs = userTs.wallMs,
-                    createdWallIso = userTs.wallIso,
-                    createdMonoNs = userTs.monoNs
+            runCatching {
+                matchRepository.appendChatMessage(
+                    ChatMessageRecord(
+                        messageId = UUID.randomUUID().toString(),
+                        sessionId = activeSessionId,
+                        scopeMatchIds = scopeIds,
+                        role = ChatRole.USER,
+                        content = question.take(MAX_STORED_MESSAGE_CHARS),
+                        providerUsed = null,
+                        batchCount = 0,
+                        createdWallMs = userTs.wallMs,
+                        createdWallIso = userTs.wallIso,
+                        createdMonoNs = userTs.monoNs
+                    )
                 )
-            )
+            }
 
             interactionFlow.value = interactionFlow.value.copy(
                 isAnalyzing = true,
@@ -131,51 +133,64 @@ class ChatbotViewModel @Inject constructor(
                 errorMessage = null
             )
 
-            val answer = runCatching {
-                chatbotEngine.ask(
-                    question = question,
-                    scopeMatchIds = scopeIds,
-                    batchSize = 15,
-                    onBatchProgress = { current, total ->
-                        interactionFlow.value = interactionFlow.value.copy(
-                            batchCurrent = current,
-                            batchTotal = total
+            try {
+                val answer = runCatching {
+                    chatbotEngine.ask(
+                        question = question,
+                        scopeMatchIds = scopeIds,
+                        batchSize = 15,
+                        onBatchProgress = { current, total ->
+                            interactionFlow.value = interactionFlow.value.copy(
+                                batchCurrent = current,
+                                batchTotal = total
+                            )
+                        }
+                    )
+                }.getOrElse { error ->
+                    ChatbotAnswer(
+                        content = "خطا در اجرای تحلیل چت‌بات: ${error.message ?: "خطای نامشخص"}",
+                        isLocalFallback = true,
+                        errorMessage = error.message
+                    )
+                }
+
+                val safeContent = if (answer.content.length > MAX_STORED_MESSAGE_CHARS) {
+                    answer.content.take(MAX_STORED_MESSAGE_CHARS) + "\n\n... (خلاصه‌شده برای نمایش پایدار)"
+                } else {
+                    answer.content
+                }
+                val botTs = clockProvider.now()
+                runCatching {
+                    matchRepository.appendChatMessage(
+                        ChatMessageRecord(
+                            messageId = UUID.randomUUID().toString(),
+                            sessionId = activeSessionId,
+                            scopeMatchIds = scopeIds,
+                            role = if (safeContent.isBlank() && answer.errorMessage != null) {
+                                ChatRole.SYSTEM_ERROR
+                            } else {
+                                ChatRole.ASSISTANT
+                            },
+                            content = safeContent.ifBlank { answer.errorMessage ?: "پاسخی دریافت نشد." },
+                            providerUsed = answer.providerUsed,
+                            batchCount = answer.batchCount,
+                            createdWallMs = botTs.wallMs,
+                            createdWallIso = botTs.wallIso,
+                            createdMonoNs = botTs.monoNs
                         )
-                    }
+                    )
+                }
+
+                interactionFlow.value = interactionFlow.value.copy(
+                    isAnalyzing = false,
+                    lastAnswerMeta = answer,
+                    errorMessage = answer.errorMessage
                 )
-            }.getOrElse { error ->
-                ChatbotAnswer(
-                    content = "خطا در اجرای تحلیل چت‌بات: ${error.message ?: "خطای نامشخص"}",
-                    isLocalFallback = true,
-                    errorMessage = error.message
-                )
+            } finally {
+                if (interactionFlow.value.isAnalyzing) {
+                    interactionFlow.value = interactionFlow.value.copy(isAnalyzing = false)
+                }
             }
-
-            val botTs = clockProvider.now()
-            matchRepository.appendChatMessage(
-                ChatMessageRecord(
-                    messageId = UUID.randomUUID().toString(),
-                    sessionId = activeSessionId,
-                    scopeMatchIds = scopeIds,
-                    role = if (answer.content.isBlank() && answer.errorMessage != null) {
-                        ChatRole.SYSTEM_ERROR
-                    } else {
-                        ChatRole.ASSISTANT
-                    },
-                    content = answer.content,
-                    providerUsed = answer.providerUsed,
-                    batchCount = answer.batchCount,
-                    createdWallMs = botTs.wallMs,
-                    createdWallIso = botTs.wallIso,
-                    createdMonoNs = botTs.monoNs
-                )
-            )
-
-            interactionFlow.value = interactionFlow.value.copy(
-                isAnalyzing = false,
-                lastAnswerMeta = answer,
-                errorMessage = answer.errorMessage
-            )
         }
     }
 
@@ -190,6 +205,7 @@ class ChatbotViewModel @Inject constructor(
     }
 
     companion object {
+        private const val MAX_STORED_MESSAGE_CHARS = 32_000
         val QUICK_PROMPTS = listOf(
             "ترتیب دقیق امتیازات و کوارتر به کوارتر را فهرست کن",
             "اولین و آخرین امتیازآور و بیشترین فاصله زمانی بین امتیازها را نشان بده",

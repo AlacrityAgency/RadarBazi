@@ -2,12 +2,17 @@ package com.matchmonitor.app.ui.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -28,6 +33,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.matchmonitor.app.ui.theme.MatchMonitorColors
 import com.matchmonitor.app.ui.theme.TabularNumberStyle
+import com.matchmonitor.app.util.SystemStatusHelper
+import com.matchmonitor.core.model.OddsHistoryRecord
 import com.matchmonitor.core.model.OptionOddsSummary
 import com.matchmonitor.core.model.PairedMarketRow
 import com.matchmonitor.core.model.PairedMarketTable
@@ -37,7 +44,8 @@ import com.matchmonitor.core.model.PairedTableLayout
 fun PairedMarketTableCard(
     table: PairedMarketTable,
     modifier: Modifier = Modifier,
-    initialVisibleRows: Int = 5
+    initialVisibleRows: Int = 5,
+    onOptionClick: ((table: PairedMarketTable, option: OptionOddsSummary) -> Unit)? = null
 ) {
     var expanded by remember(table.marketName, table.quarter, table.pairedRows.size) {
         mutableStateOf(false)
@@ -69,6 +77,14 @@ fun PairedMarketTableCard(
                     text = table.quarter.toPersianLabel(),
                     backgroundColor = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+            }
+
+            if (onOptionClick != null) {
+                Text(
+                    text = "برای مشاهده جزئیات هر تغییر ضریب، روی هر گزینه بزنید.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 
@@ -118,7 +134,10 @@ fun PairedMarketTableCard(
 
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     rowsToShow.forEach { row ->
-                        PairedMarketRowView(row = row)
+                        PairedMarketRowView(
+                            row = row,
+                            onOptionClick = onOptionClick?.let { cb -> { opt -> cb(table, opt) } }
+                        )
                     }
                 }
 
@@ -155,7 +174,8 @@ fun PairedMarketTableCard(
                         table.flatOutcomes.forEach { option ->
                             OptionCell(
                                 option = option,
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.weight(1f),
+                                onClick = onOptionClick?.let { cb -> { cb(table, option) } }
                             )
                         }
                     }
@@ -173,8 +193,19 @@ fun PairedMarketTableCard(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalAlignment = Alignment.Top
                             ) {
-                                OptionCell(option = pair[0], modifier = Modifier.weight(1f))
-                                OptionCell(option = pair.getOrNull(1), modifier = Modifier.weight(1f))
+                                OptionCell(
+                                    option = pair[0],
+                                    modifier = Modifier.weight(1f),
+                                    onClick = onOptionClick?.let { cb -> { cb(table, pair[0]) } }
+                                )
+                                val second = pair.getOrNull(1)
+                                OptionCell(
+                                    option = second,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = if (second != null && onOptionClick != null) {
+                                        { onOptionClick(table, second) }
+                                    } else null
+                                )
                             }
                         }
                     }
@@ -202,19 +233,30 @@ fun PairedMarketTableCard(
 }
 
 @Composable
-private fun PairedMarketRowView(row: PairedMarketRow) {
+private fun PairedMarketRowView(
+    row: PairedMarketRow,
+    onOptionClick: ((OptionOddsSummary) -> Unit)?
+) {
+    val sideOne = row.sideOne
+    val sideTwo = row.sideTwo
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.Top
     ) {
         OptionCell(
-            option = row.sideOne,
-            modifier = Modifier.weight(1f)
+            option = sideOne,
+            modifier = Modifier.weight(1f),
+            onClick = if (sideOne != null && onOptionClick != null) {
+                { onOptionClick(sideOne) }
+            } else null
         )
         OptionCell(
-            option = row.sideTwo,
-            modifier = Modifier.weight(1f)
+            option = sideTwo,
+            modifier = Modifier.weight(1f),
+            onClick = if (sideTwo != null && onOptionClick != null) {
+                { onOptionClick(sideTwo) }
+            } else null
         )
     }
 }
@@ -222,7 +264,8 @@ private fun PairedMarketRowView(row: PairedMarketRow) {
 @Composable
 private fun OptionCell(
     option: OptionOddsSummary?,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null
 ) {
     val bgColor = when {
         option == null -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
@@ -232,18 +275,25 @@ private fun OptionCell(
     val borderColor = when {
         option == null -> MaterialTheme.colorScheme.outlineVariant
         option.isCurrentlyRemoved -> MatchMonitorColors.WarningRedText.copy(alpha = 0.4f)
+        option.valueChangeCount > 0 && onClick != null -> MatchMonitorColors.Primary.copy(alpha = 0.45f)
         else -> MaterialTheme.colorScheme.outline
     }
 
+    val clickableMod = if (option != null && onClick != null) {
+        modifier.clickable(onClick = onClick)
+    } else {
+        modifier
+    }
+
     Surface(
-        modifier = modifier,
+        modifier = clickableMod,
         shape = RoundedCornerShape(10.dp),
         color = bgColor,
         border = BorderStroke(1.dp, borderColor)
     ) {
         if (option == null) {
             Column(
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
@@ -254,8 +304,8 @@ private fun OptionCell(
             }
         } else {
             Column(
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
+                modifier = Modifier.padding(horizontal = 9.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
                 Text(
                     text = option.selectionName,
@@ -264,17 +314,30 @@ private fun OptionCell(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
-                Text(
-                    text = option.latestOddsRaw,
-                    style = MaterialTheme.typography.titleMedium.merge(TabularNumberStyle).copy(
-                        fontWeight = FontWeight.Bold
-                    ),
-                    color = if (option.isCurrentlyRemoved) {
-                        MatchMonitorColors.WarningRedText
-                    } else {
-                        MatchMonitorColors.Primary
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = option.latestOddsRaw,
+                        style = MaterialTheme.typography.titleMedium.merge(TabularNumberStyle).copy(
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = if (option.isCurrentlyRemoved) {
+                            MatchMonitorColors.WarningRedText
+                        } else {
+                            MatchMonitorColors.Primary
+                        }
+                    )
+                    if (onClick != null) {
+                        Text(
+                            text = if (option.valueChangeCount > 0) "تاریخچه (${option.valueChangeCount}) ›" else "جزئیات ›",
+                            style = MaterialTheme.typography.labelSmall.merge(TabularNumberStyle),
+                            color = MatchMonitorColors.Primary
+                        )
                     }
-                )
+                }
                 val statsLine = if (option.valueChangeCount > 0) {
                     "ثبت: ${option.totalRecords} | تغییر: ${option.valueChangeCount} (شروع ${option.firstOddsRaw})"
                 } else {
@@ -299,4 +362,142 @@ private fun OptionCell(
             }
         }
     }
+}
+
+@Composable
+fun OptionOddsHistoryDialog(
+    table: PairedMarketTable,
+    option: OptionOddsSummary,
+    records: List<OddsHistoryRecord>,
+    onDismiss: () -> Unit
+) {
+    val chronological = remember(records) {
+        records.sortedWith(
+            compareBy<OddsHistoryRecord>({ it.observedWallMs }, { it.sequenceIndex }, { it.oddsId })
+        )
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = "${table.marketName} — ${option.selectionName}",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    StatusBadge(
+                        text = table.quarter.toPersianLabel(),
+                        backgroundColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                    StatusBadge(
+                        text = "${chronological.size} ثبت | ${option.valueChangeCount} تغییر",
+                        backgroundColor = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                }
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "شروع: ${option.firstOddsRaw}",
+                            style = MaterialTheme.typography.labelMedium.merge(TabularNumberStyle)
+                        )
+                        Text(
+                            text = "آخرین: ${option.latestOddsRaw}",
+                            style = MaterialTheme.typography.labelMedium.merge(TabularNumberStyle).copy(fontWeight = FontWeight.Bold),
+                            color = MatchMonitorColors.Primary
+                        )
+                        if (option.minOddsNumeric != null && option.maxOddsNumeric != null) {
+                            Text(
+                                text = "بازه: ${option.minOddsNumeric}–${option.maxOddsNumeric}",
+                                style = MaterialTheme.typography.labelMedium.merge(TabularNumberStyle)
+                            )
+                        }
+                    }
+                }
+
+                if (chronological.isEmpty()) {
+                    Text(
+                        text = "رکوردی برای این گزینه یافت نشد.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 360.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        itemsIndexed(chronological, key = { _, r -> r.oddsId }) { index, rec ->
+                            val isRemoved = rec.newOddsRaw == "REMOVED" || rec.oddsValueRaw == "REMOVED"
+                            val isInitial = rec.previousOddsRaw == null && !isRemoved
+                            val deltaText = SystemStatusHelper.formatDelta(rec.previousOddsNumeric, rec.newOddsNumeric)
+
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (isRemoved) MatchMonitorColors.WarningRedBg.copy(alpha = 0.5f) else MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(9.dp),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = when {
+                                                isRemoved -> "#${index + 1}  ${rec.previousOddsRaw ?: "؟"} ← حذف گزینه"
+                                                isInitial -> "#${index + 1}  ثبت اولیه: ${rec.newOddsRaw}"
+                                                else -> "#${index + 1}  ${rec.previousOddsRaw} ← ${rec.newOddsRaw}  ($deltaText)"
+                                            },
+                                            style = MaterialTheme.typography.bodyMedium.merge(TabularNumberStyle).copy(
+                                                fontWeight = FontWeight.SemiBold
+                                            ),
+                                            color = if (isRemoved) MatchMonitorColors.WarningRedText else MatchMonitorColors.Primary
+                                        )
+                                    }
+                                    if (!rec.sourceReportedTime.isNullOrBlank()) {
+                                        Text(
+                                            text = "وضعیت بازی: ${rec.sourceReportedTime}",
+                                            style = MaterialTheme.typography.labelSmall.merge(TabularNumberStyle),
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                    Text(
+                                        text = "زمان ثبت: ${SystemStatusHelper.formatLocalTimeMs(rec.observedWallMs)}",
+                                        style = MaterialTheme.typography.labelSmall.merge(TabularNumberStyle),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("بستن")
+            }
+        }
+    )
 }

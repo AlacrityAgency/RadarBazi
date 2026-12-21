@@ -256,6 +256,22 @@ class DualModeMatchRepository @Inject constructor(
         return db().purgeExpiredArchiveData(cutoffWallMs)
     }
 
+    override suspend fun deleteMatch(matchId: String) {
+        if (matchId.isBlank()) return
+        liveMemoryStore.deleteMatch(matchId)
+        if (!isLiveMode() || archiveDatabaseExists()) {
+            val database = db()
+            database.withTransaction {
+                database.observationDao().deleteForMatch(matchId)
+                database.oddsHistoryDao().deleteForMatch(matchId)
+                database.scoringEventDao().deleteForMatch(matchId)
+                database.matchQuarterDao().deleteForMatch(matchId)
+                database.matchDao().deleteById(matchId)
+            }
+        }
+        dataEpoch.incrementAndGet()
+    }
+
     override suspend fun deleteAllMonitoringData() {
         liveMemoryStore.clearAll()
         if (!isLiveMode() || archiveDatabaseExists()) {

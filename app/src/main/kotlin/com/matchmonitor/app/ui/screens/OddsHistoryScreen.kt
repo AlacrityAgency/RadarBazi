@@ -33,6 +33,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.matchmonitor.app.ui.components.EmptyStateCard
 import com.matchmonitor.app.ui.components.KeyValueRow
+import com.matchmonitor.app.ui.components.OptionOddsHistoryDialog
 import com.matchmonitor.app.ui.components.PairedMarketTableCard
 import com.matchmonitor.app.ui.components.StatusBadge
 import com.matchmonitor.app.ui.theme.MatchMonitorColors
@@ -41,6 +42,8 @@ import com.matchmonitor.app.util.SystemStatusHelper
 import com.matchmonitor.app.viewmodel.OddsHistoryItemUi
 import com.matchmonitor.app.viewmodel.OddsHistoryUiState
 import com.matchmonitor.app.viewmodel.OddsHistoryViewModel
+import com.matchmonitor.core.model.OptionOddsSummary
+import com.matchmonitor.core.model.PairedMarketTable
 import com.matchmonitor.core.model.PairedMarketTableBuilder
 import com.matchmonitor.core.model.QuarterSegment
 
@@ -71,6 +74,7 @@ fun OddsHistoryScreen(
 ) {
     var matchMenuExpanded by remember { mutableStateOf(false) }
     var showPairedTables by remember { mutableStateOf(false) }
+    var selectedOptionHistory by remember { mutableStateOf<Pair<PairedMarketTable, OptionOddsSummary>?>(null) }
 
     Column(
         modifier = modifier
@@ -211,7 +215,12 @@ fun OddsHistoryScreen(
                     pairedTables,
                     key = { "odds_table_${it.quarter.name}_${it.marketName}" }
                 ) { table ->
-                    PairedMarketTableCard(table = table)
+                    PairedMarketTableCard(
+                        table = table,
+                        onOptionClick = { clickedTable, clickedOption ->
+                            selectedOptionHistory = clickedTable to clickedOption
+                        }
+                    )
                 }
             }
         } else {
@@ -224,6 +233,24 @@ fun OddsHistoryScreen(
                 }
             }
         }
+    }
+
+    selectedOptionHistory?.let { (table, option) ->
+        val optionRecords = remember(uiState.items, table, option) {
+            uiState.items
+                .map { it.record }
+                .filter {
+                    it.quarter == table.quarter &&
+                        it.marketName == table.marketName &&
+                        it.selectionName.trim() == option.selectionName.trim()
+                }
+        }
+        OptionOddsHistoryDialog(
+            table = table,
+            option = option,
+            records = optionRecords,
+            onDismiss = { selectedOptionHistory = null }
+        )
     }
 }
 

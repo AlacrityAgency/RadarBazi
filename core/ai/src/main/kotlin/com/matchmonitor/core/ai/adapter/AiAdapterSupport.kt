@@ -70,29 +70,49 @@ internal object AiAdapterSupport {
         payload: JsonElement,
         extractContent: (JsonElement) -> String?
     ): AiCompletionResult {
-        val url = AiUrlBuilder.buildUrl(config)
-        val timeoutSeconds = config.timeoutSeconds.toLong().coerceAtLeast(5L)
-        val timeoutMs = timeoutSeconds * 1000L
-        val effectiveApi = if (
-            okHttpClient.callTimeoutMillis.toLong() == timeoutMs &&
-            okHttpClient.readTimeoutMillis.toLong() == timeoutMs
-        ) {
-            api
-        } else {
-            val perRequestClient = okHttpClient.newBuilder()
-                .callTimeout(timeoutSeconds, TimeUnit.SECONDS)
-                .readTimeout(timeoutSeconds, TimeUnit.SECONDS)
-                .build()
-            retrofit.newBuilder()
-                .client(perRequestClient)
-                .build()
-                .create(AiRetrofitApi::class.java)
-        }
         val startNs = System.nanoTime()
         return try {
+            val url = AiUrlBuilder.buildUrl(config).trim()
+            if (!url.startsWith("http://", ignoreCase = true) && !url.startsWith("https://", ignoreCase = true)) {
+                return AiCompletionResult(
+                    isSuccess = false,
+                    providerName = config.displayName,
+                    modelUsed = config.modelId,
+                    errorMessage = "آدرس Base URL باید با https:// یا http:// شروع شود."
+                )
+            }
+            if (url.any { it.isWhitespace() }) {
+                return AiCompletionResult(
+                    isSuccess = false,
+                    providerName = config.displayName,
+                    modelUsed = config.modelId,
+                    errorMessage = "آدرس Base URL یا Endpoint دارای فاصله نامعتبر است."
+                )
+            }
+            // Strip any accidental control chars / newlines from header values so OkHttp never throws IllegalArgumentException
+            val sanitizedHeaders = headers.entries.associate { (k, v) ->
+                k.trim() to v.replace("\r", "").replace("\n", "").trim()
+            }
+            val timeoutSeconds = config.timeoutSeconds.toLong().coerceAtLeast(5L)
+            val timeoutMs = timeoutSeconds * 1000L
+            val effectiveApi = if (
+                okHttpClient.callTimeoutMillis.toLong() == timeoutMs &&
+                okHttpClient.readTimeoutMillis.toLong() == timeoutMs
+            ) {
+                api
+            } else {
+                val perRequestClient = okHttpClient.newBuilder()
+                    .callTimeout(timeoutSeconds, TimeUnit.SECONDS)
+                    .readTimeout(timeoutSeconds, TimeUnit.SECONDS)
+                    .build()
+                retrofit.newBuilder()
+                    .client(perRequestClient)
+                    .build()
+                    .create(AiRetrofitApi::class.java)
+            }
             val response: Response<ResponseBody> = effectiveApi.postJson(
                 fullUrl = url,
-                headers = headers,
+                headers = sanitizedHeaders,
                 body = payload
             )
             val latencyMs = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(0L)
