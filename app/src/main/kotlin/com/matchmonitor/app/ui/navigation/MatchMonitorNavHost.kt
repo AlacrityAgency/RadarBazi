@@ -8,6 +8,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -91,6 +96,7 @@ private data class BottomNavTab(
     val icon: ImageVector
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MatchMonitorAppScaffold(
     onStartMonitoring: () -> Unit,
@@ -114,56 +120,61 @@ fun MatchMonitorAppScaffold(
 
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
+    val isImeVisible = WindowInsets.isImeVisible
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            RadarBaziTopBar(
-                isDarkTheme = isDarkTheme,
-                onToggleLightDark = onToggleLightDark
-            )
+            if (!isImeVisible) {
+                RadarBaziTopBar(
+                    isDarkTheme = isDarkTheme,
+                    onToggleLightDark = onToggleLightDark
+                )
+            }
         },
         bottomBar = {
-            Column {
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                NavigationBar(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    tonalElevation = 0.dp
-                ) {
-                    tabs.forEach { tab ->
-                        val selected = currentDestination?.hierarchy?.any { dest ->
-                            val route = dest.route.orEmpty()
-                            route == tab.route || route.startsWith(tab.basePrefix)
-                        } == true
+            if (!isImeVisible) {
+                Column {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    NavigationBar(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 0.dp
+                    ) {
+                        tabs.forEach { tab ->
+                            val selected = currentDestination?.hierarchy?.any { dest ->
+                                val route = dest.route.orEmpty()
+                                route == tab.route || route.startsWith(tab.basePrefix)
+                            } == true
 
-                        NavigationBarItem(
-                            selected = selected,
-                            onClick = {
-                                navController.navigate(tab.route) {
-                                    popUpTo(navController.graph.findStartDestination().id) {
-                                        saveState = true
+                            NavigationBarItem(
+                                selected = selected,
+                                onClick = {
+                                    navController.navigate(tab.route) {
+                                        popUpTo(navController.graph.findStartDestination().id) {
+                                            saveState = true
+                                        }
+                                        launchSingleTop = true
+                                        restoreState = true
                                     }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
-                            },
-                            icon = { Icon(imageVector = tab.icon, contentDescription = tab.label) },
-                            label = {
-                                Text(
-                                    text = tab.label,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                },
+                                icon = { Icon(imageVector = tab.icon, contentDescription = tab.label) },
+                                label = {
+                                    Text(
+                                        text = tab.label,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                        )
                                     )
+                                },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = MatchMonitorColors.Primary,
+                                    selectedTextColor = MatchMonitorColors.Primary,
+                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                            },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = MatchMonitorColors.Primary,
-                                selectedTextColor = MatchMonitorColors.Primary,
-                                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                        )
+                        }
                     }
                 }
             }
@@ -172,7 +183,10 @@ fun MatchMonitorAppScaffold(
         NavHost(
             navController = navController,
             startDestination = Routes.HOME,
-            modifier = Modifier.padding(innerPadding)
+            modifier = Modifier
+                .padding(innerPadding)
+                .consumeWindowInsets(innerPadding)
+                .imePadding()
         ) {
             composable(Routes.HOME) {
                 HomeRoute(

@@ -6,12 +6,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
@@ -76,161 +80,173 @@ fun OddsHistoryScreen(
     var showPairedTables by remember { mutableStateOf(false) }
     var selectedOptionHistory by remember { mutableStateOf<Pair<PairedMarketTable, OptionOddsSummary>?>(null) }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+    val quarterOptions = listOf<QuarterSegment?>(
+        null,
+        QuarterSegment.OVERALL,
+        QuarterSegment.Q1,
+        QuarterSegment.Q2,
+        QuarterSegment.Q3,
+        QuarterSegment.Q4
+    )
+
+    val selectedMatch = uiState.matches.find { it.matchId == uiState.selectedMatchId }
+        ?: uiState.matches.singleOrNull()
+    val pairedTables = remember(uiState.items, selectedMatch?.homeTeamName, selectedMatch?.awayTeamName) {
+        PairedMarketTableBuilder.buildTables(
+            records = uiState.items.map { it.record },
+            homeTeamName = selectedMatch?.homeTeamName,
+            awayTeamName = selectedMatch?.awayTeamName,
+            groupByQuarter = true
+        )
+    }
+
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "تاریخچه ضرایب (${uiState.items.size})",
-                style = MaterialTheme.typography.titleLarge.merge(TabularNumberStyle)
-            )
-            OutlinedButton(onClick = onBack) {
-                Text("بازگشت")
+        item(key = "odds_header") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "تاریخچه ضرایب (${uiState.items.size})",
+                    style = MaterialTheme.typography.titleLarge.merge(TabularNumberStyle)
+                )
+                OutlinedButton(
+                    onClick = onBack,
+                    modifier = Modifier.heightIn(min = 40.dp)
+                ) {
+                    Text("بازگشت")
+                }
             }
         }
 
-        // Match Filter Dropdown
-        Box {
-            val selectedMatchLabel = uiState.matches
-                .find { it.matchId == uiState.selectedMatchId }
-                ?.let { "${it.homeTeamName} - ${it.awayTeamName}" }
-                ?: "همه مسابقات"
-            OutlinedButton(
-                onClick = { matchMenuExpanded = true },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("مسابقه: $selectedMatchLabel")
-            }
-            DropdownMenu(
-                expanded = matchMenuExpanded,
-                onDismissRequest = { matchMenuExpanded = false }
-            ) {
-                DropdownMenuItem(
-                    text = { Text("همه مسابقات") },
-                    onClick = {
-                        matchMenuExpanded = false
-                        onSelectMatch(null)
-                    }
-                )
-                uiState.matches.forEach { m ->
+        // Compact single-line Match Filter Dropdown
+        item(key = "odds_match_filter") {
+            Box {
+                val selectedMatchLabel = uiState.matches
+                    .find { it.matchId == uiState.selectedMatchId }
+                    ?.let { "${it.homeTeamName} - ${it.awayTeamName}" }
+                    ?: "همه مسابقات"
+                OutlinedButton(
+                    onClick = { matchMenuExpanded = true },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 42.dp)
+                ) {
+                    Text(
+                        text = "مسابقه: $selectedMatchLabel",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                DropdownMenu(
+                    expanded = matchMenuExpanded,
+                    onDismissRequest = { matchMenuExpanded = false }
+                ) {
                     DropdownMenuItem(
-                        text = { Text("${m.homeTeamName} - ${m.awayTeamName}") },
+                        text = { Text("همه مسابقات") },
                         onClick = {
                             matchMenuExpanded = false
-                            onSelectMatch(m.matchId)
+                            onSelectMatch(null)
                         }
+                    )
+                    uiState.matches.forEach { m ->
+                        DropdownMenuItem(
+                            text = { Text("${m.homeTeamName} - ${m.awayTeamName}") },
+                            onClick = {
+                                matchMenuExpanded = false
+                                onSelectMatch(m.matchId)
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
+        // Single-row horizontally scrollable Quarter Filter Chips
+        item(key = "odds_quarter_filters") {
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                items(quarterOptions, key = { it?.name ?: "ALL" }) { q ->
+                    FilterChip(
+                        selected = uiState.selectedQuarter == q,
+                        onClick = { onSelectQuarter(q) },
+                        label = { Text(q?.toPersianLabel() ?: "همه بخش‌ها", maxLines = 1) }
                     )
                 }
             }
         }
 
-        // Quarter Filter Chips
-        val quarterOptions = listOf<QuarterSegment?>(
-            null,
-            QuarterSegment.OVERALL,
-            QuarterSegment.Q1,
-            QuarterSegment.Q2,
-            QuarterSegment.Q3,
-            QuarterSegment.Q4
-        )
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            quarterOptions.forEach { q ->
-                FilterChip(
-                    selected = uiState.selectedQuarter == q,
-                    onClick = { onSelectQuarter(q) },
-                    label = { Text(q?.toPersianLabel() ?: "همه بخش‌ها") }
-                )
-            }
-        }
-
-        // Market Filter Chips
+        // Single-row horizontally scrollable Market Filter Chips
         if (uiState.availableMarkets.isNotEmpty()) {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                FilterChip(
-                    selected = uiState.selectedMarket == null,
-                    onClick = { onSelectMarket(null) },
-                    label = { Text("همه بازارها") }
-                )
-                uiState.availableMarkets.forEach { market ->
-                    FilterChip(
-                        selected = uiState.selectedMarket == market,
-                        onClick = { onSelectMarket(market) },
-                        label = { Text(market) }
-                    )
+            item(key = "odds_market_filters") {
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    item(key = "market_all") {
+                        FilterChip(
+                            selected = uiState.selectedMarket == null,
+                            onClick = { onSelectMarket(null) },
+                            label = { Text("همه بازارها", maxLines = 1) }
+                        )
+                    }
+                    items(uiState.availableMarkets, key = { "market_$it" }) { market ->
+                        FilterChip(
+                            selected = uiState.selectedMarket == market,
+                            onClick = { onSelectMarket(market) },
+                            label = { Text(market, maxLines = 1) }
+                        )
+                    }
                 }
             }
         }
 
         // View Mode Toggle: 2-column paired tables vs chronological change log
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            FilterChip(
-                selected = showPairedTables,
-                onClick = { showPairedTables = true },
-                label = { Text("نمای جدولی (۲ ستونه)") }
-            )
-            FilterChip(
-                selected = !showPairedTables,
-                onClick = { showPairedTables = false },
-                label = { Text("تاریخچه زمانی (${uiState.items.size})") }
-            )
+        item(key = "odds_view_mode_toggle") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilterChip(
+                    selected = showPairedTables,
+                    onClick = { showPairedTables = true },
+                    label = { Text("نمای جدولی (۲ ستونه)", maxLines = 1) }
+                )
+                FilterChip(
+                    selected = !showPairedTables,
+                    onClick = { showPairedTables = false },
+                    label = { Text("تاریخچه زمانی (${uiState.items.size})", maxLines = 1) }
+                )
+            }
         }
 
         if (uiState.items.isEmpty()) {
-            EmptyStateCard(
-                title = "تاریخچه ضریبی ثبت نشده است",
-                subtitle = "تمام تغییرات ضرایب به‌صورت افزایشی (Append-Only) و بدون بازنویسی مقادیر قبلی در این بخش نمایش داده می‌شوند."
-            )
-        } else if (showPairedTables) {
-            val selectedMatch = uiState.matches.find { it.matchId == uiState.selectedMatchId }
-                ?: uiState.matches.singleOrNull()
-            val pairedTables = remember(uiState.items, selectedMatch?.homeTeamName, selectedMatch?.awayTeamName) {
-                PairedMarketTableBuilder.buildTables(
-                    records = uiState.items.map { it.record },
-                    homeTeamName = selectedMatch?.homeTeamName,
-                    awayTeamName = selectedMatch?.awayTeamName,
-                    groupByQuarter = true
+            item(key = "odds_empty") {
+                EmptyStateCard(
+                    title = "تاریخچه ضریبی ثبت نشده است",
+                    subtitle = "تمام تغییرات ضرایب به‌صورت افزایشی (Append-Only) و بدون بازنویسی مقادیر قبلی در این بخش نمایش داده می‌شوند."
                 )
             }
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                items(
-                    pairedTables,
-                    key = { "odds_table_${it.quarter.name}_${it.marketName}" }
-                ) { table ->
-                    PairedMarketTableCard(
-                        table = table,
-                        onOptionClick = { clickedTable, clickedOption ->
-                            selectedOptionHistory = clickedTable to clickedOption
-                        }
-                    )
-                }
+        } else if (showPairedTables) {
+            items(
+                pairedTables,
+                key = { "odds_table_${it.quarter.name}_${it.marketName}" }
+            ) { table ->
+                PairedMarketTableCard(
+                    table = table,
+                    onOptionClick = { clickedTable, clickedOption ->
+                        selectedOptionHistory = clickedTable to clickedOption
+                    }
+                )
             }
         } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(uiState.items, key = { it.record.oddsId }) { item ->
-                    OddsHistoryCard(item)
-                }
+            items(uiState.items, key = { it.record.oddsId }) { item ->
+                OddsHistoryCard(item)
             }
         }
     }

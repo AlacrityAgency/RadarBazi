@@ -9,16 +9,20 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AssistChip
@@ -98,27 +102,30 @@ fun ChatbotScreen(
 ) {
     var inputText by remember { mutableStateOf("") }
     var matchDropdownExpanded by remember { mutableStateOf(false) }
+    val isImeVisible = WindowInsets.isImeVisible
 
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(text = "چت‌بات تحلیل مسابقات", style = MaterialTheme.typography.titleLarge)
-            if (uiState.messages.isNotEmpty()) {
-                OutlinedButton(onClick = onClearChat) {
-                    Text("پاک کردن گفتگو")
+        if (!isImeVisible) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(text = "چت‌بات تحلیل مسابقات", style = MaterialTheme.typography.titleLarge)
+                if (uiState.messages.isNotEmpty()) {
+                    OutlinedButton(onClick = onClearChat) {
+                        Text("پاک کردن گفتگو")
+                    }
                 }
             }
         }
 
-        if (uiState.retentionConfig.mode == RetentionMode.LIVE) {
+        if (uiState.retentionConfig.mode == RetentionMode.LIVE && !isImeVisible) {
             StatusBadge(
                 text = "حالت زنده (فقط RAM): تاریخچه گفتگو روی دیسک ذخیره نمی‌شود",
                 backgroundColor = MatchMonitorColors.WarningAmberBg,
@@ -126,17 +133,18 @@ fun ChatbotScreen(
             )
         }
 
-        // Scope selector
-        FlowRow(
+        // Compact single-row scope selector (always visible, never wraps into tall stacked lines)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            verticalAlignment = Alignment.CenterVertically
         ) {
             FilterChip(
                 selected = uiState.scopeAllMatches,
                 onClick = onScopeAllSelected,
-                label = { Text("همه مسابقات / دسته‌ای (${uiState.matches.size})") }
+                label = { Text("همه (${uiState.matches.size})", maxLines = 1) }
             )
-            Box {
+            Box(modifier = Modifier.weight(1f)) {
                 val selectedMatchName = uiState.matches
                     .find { it.matchId == uiState.selectedMatchId }
                     ?.let { "${it.homeTeamName} - ${it.awayTeamName}" }
@@ -144,7 +152,14 @@ fun ChatbotScreen(
                 FilterChip(
                     selected = !uiState.scopeAllMatches,
                     onClick = { matchDropdownExpanded = true },
-                    label = { Text("مسابقه انتخابی: $selectedMatchName") }
+                    modifier = Modifier.fillMaxWidth(),
+                    label = {
+                        Text(
+                            text = selectedMatchName,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 )
                 DropdownMenu(
                     expanded = matchDropdownExpanded,
@@ -171,16 +186,23 @@ fun ChatbotScreen(
             }
         }
 
-        // Quick Persian Prompt Chips
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            ChatbotViewModel.QUICK_PROMPTS.forEach { prompt ->
-                AssistChip(
-                    onClick = { inputText = prompt },
-                    label = { Text(prompt, style = MaterialTheme.typography.labelMedium) }
-                )
+        // Single-line scrollable Quick Persian Prompt Chips (hidden while typing so keyboard never covers input)
+        if (!isImeVisible) {
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                items(ChatbotViewModel.QUICK_PROMPTS) { prompt ->
+                    AssistChip(
+                        onClick = { inputText = prompt },
+                        label = {
+                            Text(
+                                text = prompt,
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1
+                            )
+                        }
+                    )
+                }
             }
         }
 
@@ -238,17 +260,19 @@ fun ChatbotScreen(
             }
         }
 
-        // Input Row
+        // Input Row — pinned cleanly directly above keyboard with clear editing space
         Row(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.Bottom
         ) {
             OutlinedTextField(
                 value = inputText,
                 onValueChange = { inputText = it },
-                label = { Text("پرسش تحلیلی درباره امتیازها، فواصل یا ضرایب...") },
+                placeholder = { Text("سوال خود را بنویسید یا ویرایش کنید...") },
                 modifier = Modifier.weight(1f),
-                maxLines = 3
+                minLines = 1,
+                maxLines = 4,
+                shape = RoundedCornerShape(14.dp)
             )
             Spacer(modifier = Modifier.width(8.dp))
             Button(
@@ -257,7 +281,8 @@ fun ChatbotScreen(
                     inputText = ""
                     onSendQuestion(q)
                 },
-                enabled = inputText.isNotBlank() && !uiState.isAnalyzing
+                enabled = inputText.isNotBlank() && !uiState.isAnalyzing,
+                modifier = Modifier.padding(bottom = 4.dp)
             ) {
                 Text("ارسال")
             }
