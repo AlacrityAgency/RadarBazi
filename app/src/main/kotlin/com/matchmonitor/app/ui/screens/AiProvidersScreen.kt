@@ -89,7 +89,7 @@ fun AiProvidersScreen(
         ) {
             Text(text = "مدل‌های هوش مصنوعی", style = MaterialTheme.typography.titleLarge)
             Button(onClick = { editingConfig = AiProvidersViewModel.templateForType(AiProviderType.CUSTOM) }) {
-                Text("افزودن سرویس")
+                Text("افزودن مدل جدید")
             }
         }
 
@@ -113,16 +113,42 @@ fun AiProvidersScreen(
             modifier = Modifier.fillMaxSize(),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            items(uiState.providers, key = { it.config.id }) { item ->
-                AiProviderCard(
-                    item = item,
-                    onEdit = { editingConfig = item.config },
-                    onDelete = { onDeleteProvider(item.config.id) },
-                    onSetDefault = { onSetDefault(item.config.id) },
-                    onToggleEnabled = { enabled -> onToggleEnabled(item.config, enabled) },
-                    onTestConnection = { onTestConnection(item.config) }
-                )
-            }
+                items(uiState.providers, key = { it.config.id }) { item ->
+                    AiProviderCard(
+                        item = item,
+                        onEdit = { editingConfig = item.config },
+                        onDelete = { onDeleteProvider(item.config.id) },
+                        onSetDefault = { onSetDefault(item.config.id) },
+                        onToggleEnabled = { enabled -> onToggleEnabled(item.config, enabled) },
+                        onTestConnection = { onTestConnection(item.config) }
+                    )
+                }
+                item {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                text = "می‌توانید هر تعداد مدل جدید (OpenAI، Google Gemini، Anthropic Claude یا سرویس‌های OpenAI-Compatible دیگر) اضافه و بین آن‌ها جابه‌جا شوید.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            OutlinedButton(
+                                onClick = { editingConfig = AiProvidersViewModel.templateForType(AiProviderType.CUSTOM) }
+                            ) {
+                                Text("افزودن سرویس / مدل جدید")
+                            }
+                        }
+                    }
+                }
         }
     }
 

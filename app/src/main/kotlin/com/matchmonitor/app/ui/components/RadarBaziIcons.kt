@@ -138,4 +138,79 @@ object RadarBaziIcons {
             }
         }.build()
     }
+
+    val RadarPulse: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "RadarPulse",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f
+        ).apply {
+            path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2.2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(3f, 12f)
+                horizontalLineTo(7f)
+                lineTo(9.5f, 6f)
+                lineTo(13.5f, 18f)
+                lineTo(16f, 12f)
+                horizontalLineTo(21f)
+            }
+        }.build()
+    }
+
+    val Sun: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "Sun",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f
+        ).apply {
+            path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2.0f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(12f, 8f)
+                arcToRelative(4f, 4f, 0f, isMoreThanHalf = true, isPositiveArc = false, 0f, 8f)
+                arcToRelative(4f, 4f, 0f, isMoreThanHalf = true, isPositiveArc = false, 0f, -8f)
+                moveTo(12f, 2f); verticalLineTo(4f)
+                moveTo(12f, 20f); verticalLineTo(22f)
+                moveTo(4.93f, 4.93f); lineTo(6.34f, 6.34f)
+                moveTo(17.66f, 17.66f); lineTo(19.07f, 19.07f)
+                moveTo(2f, 12f); horizontalLineTo(4f)
+                moveTo(20f, 12f); horizontalLineTo(22f)
+                moveTo(6.34f, 17.66f); lineTo(4.93f, 19.07f)
+                moveTo(19.07f, 4.93f); lineTo(17.66f, 6.34f)
+            }
+        }.build()
+    }
+
+    val Moon: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "Moon",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f
+        ).apply {
+            path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2.0f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(20.5f, 14.2f)
+                arcToRelative(8.5f, 8.5f, 0f, isMoreThanHalf = true, isPositiveArc = true, -10.7f, -10.7f)
+                arcToRelative(6.7f, 6.7f, 0f, isMoreThanHalf = false, isPositiveArc = false, 10.7f, 10.7f)
+                close()
+            }
+        }.build()
+    }
 }

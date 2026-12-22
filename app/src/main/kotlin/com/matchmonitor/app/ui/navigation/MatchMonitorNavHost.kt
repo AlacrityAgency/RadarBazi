@@ -1,20 +1,40 @@
 package com.matchmonitor.app.ui.navigation
 
 import android.net.Uri
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import com.matchmonitor.app.ui.components.RadarBaziIcons
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
@@ -23,6 +43,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.matchmonitor.app.ui.components.RadarBaziIcons
 import com.matchmonitor.app.ui.screens.AiProvidersRoute
 import com.matchmonitor.app.ui.screens.ChatbotRoute
 import com.matchmonitor.app.ui.screens.DiagnosticsRoute
@@ -34,6 +55,8 @@ import com.matchmonitor.app.ui.screens.OddsHistoryRoute
 import com.matchmonitor.app.ui.screens.RetentionSettingsRoute
 import com.matchmonitor.app.ui.screens.ScoringEventsRoute
 import com.matchmonitor.app.ui.screens.SettingsHubScreen
+import com.matchmonitor.app.ui.theme.AppThemeMode
+import com.matchmonitor.app.ui.theme.MatchMonitorColors
 import com.matchmonitor.core.model.QuarterSegment
 
 object Routes {
@@ -74,7 +97,11 @@ fun MatchMonitorAppScaffold(
     onStopCapture: () -> Unit,
     onRequestAccessibilitySettings: () -> Unit,
     onRequestMediaProjection: () -> Unit,
-    onRequestNotificationsPermission: () -> Unit
+    onRequestNotificationsPermission: () -> Unit,
+    themeMode: AppThemeMode = AppThemeMode.DARK,
+    isDarkTheme: Boolean = true,
+    onSelectThemeMode: (AppThemeMode) -> Unit = {},
+    onToggleLightDark: () -> Unit = {}
 ) {
     val navController = rememberNavController()
     val tabs = listOf(
@@ -89,28 +116,55 @@ fun MatchMonitorAppScaffold(
     val currentDestination = navBackStackEntry?.destination
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            RadarBaziTopBar(
+                isDarkTheme = isDarkTheme,
+                onToggleLightDark = onToggleLightDark
+            )
+        },
         bottomBar = {
-            NavigationBar {
-                tabs.forEach { tab ->
-                    val selected = currentDestination?.hierarchy?.any { dest ->
-                        val route = dest.route.orEmpty()
-                        route == tab.route || route.startsWith(tab.basePrefix)
-                    } == true
+            Column {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                NavigationBar(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 0.dp
+                ) {
+                    tabs.forEach { tab ->
+                        val selected = currentDestination?.hierarchy?.any { dest ->
+                            val route = dest.route.orEmpty()
+                            route == tab.route || route.startsWith(tab.basePrefix)
+                        } == true
 
-                    NavigationBarItem(
-                        selected = selected,
-                        onClick = {
-                            navController.navigate(tab.route) {
-                                popUpTo(navController.graph.findStartDestination().id) {
-                                    saveState = true
+                        NavigationBarItem(
+                            selected = selected,
+                            onClick = {
+                                navController.navigate(tab.route) {
+                                    popUpTo(navController.graph.findStartDestination().id) {
+                                        saveState = true
+                                    }
+                                    launchSingleTop = true
+                                    restoreState = true
                                 }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
-                        icon = { Icon(imageVector = tab.icon, contentDescription = tab.label) },
-                        label = { Text(text = tab.label) }
-                    )
+                            },
+                            icon = { Icon(imageVector = tab.icon, contentDescription = tab.label) },
+                            label = {
+                                Text(
+                                    text = tab.label,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                    )
+                                )
+                            },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = MatchMonitorColors.Primary,
+                                selectedTextColor = MatchMonitorColors.Primary,
+                                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        )
+                    }
                 }
             }
         }
@@ -211,6 +265,8 @@ fun MatchMonitorAppScaffold(
 
             composable(Routes.SETTINGS_HUB) {
                 SettingsHubScreen(
+                    themeMode = themeMode,
+                    onSelectThemeMode = onSelectThemeMode,
                     onOpenRetentionSettings = { navController.navigate(Routes.RETENTION_SETTINGS) },
                     onOpenMonitoringSettings = { navController.navigate(Routes.MONITORING_SETTINGS) },
                     onOpenScoringEvents = { navController.navigate(Routes.scoringEvents()) },
@@ -234,6 +290,83 @@ fun MatchMonitorAppScaffold(
                     onBack = { navController.popBackStack() }
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun RadarBaziTopBar(
+    isDarkTheme: Boolean,
+    onToggleLightDark: () -> Unit
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.background,
+        tonalElevation = 0.dp
+    ) {
+        Column {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(
+                                Brush.linearGradient(
+                                    colors = listOf(Color(0xFF0B5394), Color(0xFF0EA5E9))
+                                )
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = RadarBaziIcons.RadarPulse,
+                            contentDescription = "رادار بازی",
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Column {
+                        Text(
+                            text = "رادار بازی",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                        Text(
+                            text = "پایش زنده و تحلیل هوشمند مسابقات",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                ) {
+                    IconButton(
+                        onClick = onToggleLightDark,
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isDarkTheme) RadarBaziIcons.Sun else RadarBaziIcons.Moon,
+                            contentDescription = if (isDarkTheme) "تغییر به حالت روشن" else "تغییر به حالت تاریک",
+                            tint = MatchMonitorColors.Primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         }
     }
 }

@@ -48,12 +48,12 @@ fun StatusBadge(
         modifier = modifier,
         color = backgroundColor,
         contentColor = contentColor,
-        shape = RoundedCornerShape(8.dp)
+        shape = RoundedCornerShape(999.dp)
     ) {
         Text(
             text = text,
-            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
         )
     }
 }
@@ -193,16 +193,17 @@ fun MatchScoreboardRow(
             }
 
             Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = MaterialTheme.colorScheme.primaryContainer
+                shape = RoundedCornerShape(14.dp),
+                color = MatchMonitorColors.ScorePillBg,
+                border = BorderStroke(1.dp, MatchMonitorColors.ScorePillBorder)
             ) {
                 Text(
                     text = "\u2066${homeScore ?: "؟"} - ${awayScore ?: "؟"}\u2069",
                     style = (if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge)
                         .merge(TabularNumberStyle)
-                        .copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.padding(horizontal = if (compact) 10.dp else 14.dp, vertical = 6.dp)
+                        .copy(fontWeight = FontWeight.ExtraBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(horizontal = if (compact) 11.dp else 15.dp, vertical = 7.dp)
                 )
             }
 

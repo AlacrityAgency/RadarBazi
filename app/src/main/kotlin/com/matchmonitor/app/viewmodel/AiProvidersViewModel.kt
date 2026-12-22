@@ -176,12 +176,15 @@ class AiProvidersViewModel @Inject constructor(
                 AiProviderType.CUSTOM -> AiProviderConfig(
                     id = id,
                     providerType = AiProviderType.CUSTOM,
-                    displayName = "سرویس سفارشی",
-                    baseUrl = "https://api.example.com",
-                    modelId = "custom-model",
+                    displayName = "سرویس OpenAI-Compatible",
+                    baseUrl = "https://kayaai.ir/api/v1",
+                    modelId = "",
                     endpointPath = "v1/chat/completions",
                     authHeaderName = "Authorization",
                     authScheme = "Bearer",
+                    temperature = 0.1,
+                    maxTokens = 4096,
+                    timeoutSeconds = 60,
                     isEnabled = true,
                     apiKeyAlias = "ai_key_$id"
                 )

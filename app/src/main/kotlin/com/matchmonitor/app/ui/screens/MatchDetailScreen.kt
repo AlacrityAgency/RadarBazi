@@ -223,7 +223,7 @@ fun MatchDetailScreen(
                 // Hero Scoreboard Card with Q1..Q4 Quarter Strip
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    colors = CardDefaults.cardColors(containerColor = MatchMonitorColors.HeroSurface),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                 ) {
                     Column(

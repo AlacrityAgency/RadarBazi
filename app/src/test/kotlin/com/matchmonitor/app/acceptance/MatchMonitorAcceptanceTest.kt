@@ -393,21 +393,30 @@ class MatchMonitorAcceptanceTest {
         val server = MockWebServer()
         server.start()
         try {
-            val providers = aiProviderRepo.getProviders()
-            val openAi = providers.first { it.providerType == AiProviderType.OPENAI }.copy(
+            val initialProviders = aiProviderRepo.getProviders()
+            assertEquals(1, initialProviders.size)
+            assertEquals("deepseek/deepseek-v4.1-flash-1214", initialProviders.single().modelId)
+
+            val openAi = com.matchmonitor.app.viewmodel.AiProvidersViewModel.templateForType(AiProviderType.OPENAI).copy(
+                id = "openai-added",
                 baseUrl = server.url("/v1").toString(),
                 isEnabled = true,
-                isDefault = true
+                isDefault = true,
+                apiKeyAlias = "ai_key_openai-added"
             )
-            val gemini = providers.first { it.providerType == AiProviderType.GEMINI }.copy(
+            val gemini = com.matchmonitor.app.viewmodel.AiProvidersViewModel.templateForType(AiProviderType.GEMINI).copy(
+                id = "gemini-added",
                 baseUrl = server.url("/v1beta").toString(),
                 isEnabled = true,
-                isDefault = false
+                isDefault = false,
+                apiKeyAlias = "ai_key_gemini-added"
             )
-            val claude = providers.first { it.providerType == AiProviderType.CLAUDE }.copy(
+            val claude = com.matchmonitor.app.viewmodel.AiProvidersViewModel.templateForType(AiProviderType.CLAUDE).copy(
+                id = "claude-added",
                 baseUrl = server.url("/").toString(),
                 isEnabled = true,
-                isDefault = false
+                isDefault = false,
+                apiKeyAlias = "ai_key_claude-added"
             )
 
             aiProviderRepo.upsertProvider(openAi, "sk-openai-acc")

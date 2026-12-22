@@ -191,6 +191,11 @@ class AppEndToEndIntegrationTest {
         val allMatchesBefore = matchRepository.getAllMatches()
         assertEquals(92, allMatchesBefore.size)
 
+        // Ensure offline deterministic SQL path (no live network call during unit test)
+        aiProviderRepo.getProviders().forEach { p ->
+            aiProviderRepo.upsertProvider(p.copy(isEnabled = false, isDefault = false), null)
+        }
+
         val chatbotVm = ChatbotViewModel(
             matchRepository = matchRepository,
             chatbotEngine = chatbotEngine,
@@ -253,23 +258,24 @@ class AppEndToEndIntegrationTest {
             val initial = withTimeout(10_000L) {
                 aiVm.uiState.first { it.providers.isNotEmpty() }
             }
-            val openAi = initial.providers.first { it.config.providerType == AiProviderType.OPENAI }.config
+            assertEquals(1, initial.providers.size)
+            val kaya = initial.providers.single().config
                 .copy(baseUrl = server.url("/").toString(), isEnabled = true, isDefault = true)
 
-            aiVm.saveProvider(openAi, "sk-mock-secret-999")
+            aiVm.saveProvider(kaya, "sk-mock-secret-999")
             withTimeout(10_000L) {
                 aiVm.uiState.first { state ->
-                    state.providers.any { it.config.id == openAi.id && it.hasApiKeyStored }
+                    state.providers.any { it.config.id == kaya.id && it.hasApiKeyStored }
                 }
             }
-            aiVm.testConnection(openAi)
+            aiVm.testConnection(kaya)
 
             val afterTest = withTimeout(10_000L) {
                 aiVm.uiState.first { state ->
-                    state.providers.any { it.config.id == openAi.id && it.lastTestResult != null }
+                    state.providers.any { it.config.id == kaya.id && it.lastTestResult != null }
                 }
             }
-            val item = afterTest.providers.first { it.config.id == openAi.id }
+            val item = afterTest.providers.first { it.config.id == kaya.id }
             assertTrue(item.hasApiKeyStored)
             assertTrue(item.lastTestResult!!.isSuccess)
             assertFalse(item.isTesting)
@@ -296,15 +302,15 @@ class AppEndToEndIntegrationTest {
         )
         server.start()
         try {
-            val existingOpenAi = aiProviderRepo.getProviders()
-                .first { it.providerType == AiProviderType.OPENAI }
+            val defaultProvider = aiProviderRepo.getProviders()
+                .first()
                 .copy(
                     baseUrl = server.url("/").toString(),
                     isEnabled = true,
                     isDefault = true,
                     timeoutSeconds = 20
                 )
-            aiProviderRepo.upsertProvider(existingOpenAi, "sk-chatbot-test-key")
+            aiProviderRepo.upsertProvider(defaultProvider, "sk-chatbot-test-key")
 
             val chatbotVm = ChatbotViewModel(
                 matchRepository = matchRepository,

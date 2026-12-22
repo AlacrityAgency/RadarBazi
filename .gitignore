@@ -24,5 +24,7 @@ proguard/
 *.keystore
 !debug.keystore
 keystore/signing.properties
+keystore/default_ai.properties
 .kotlin/
 promo_video/
+ui_preview/

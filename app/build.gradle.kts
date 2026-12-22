@@ -20,10 +20,21 @@ android {
         applicationId = "com.matchmonitor.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 11
-        versionName = "1.0.10"
+        versionCode = 12
+        versionName = "1.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        val defaultAiPropsFile = rootProject.file("keystore/default_ai.properties")
+        val defaultAiProps = Properties().apply {
+            if (defaultAiPropsFile.exists()) {
+                defaultAiPropsFile.inputStream().use { load(it) }
+            }
+        }
+        val defaultKayaApiKey = defaultAiProps.getProperty("kayaApiKey", "")
+            .replace("\\", "\\\\")
+            .replace("\"", "\\\"")
+        buildConfigField("String", "DEFAULT_KAYA_API_KEY", "\"$defaultKayaApiKey\"")
     }
 
     val signingPropsFile = rootProject.file("keystore/signing.properties")
@@ -78,6 +89,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     testOptions {

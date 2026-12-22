@@ -275,7 +275,7 @@ private fun ChatMessageBubble(msg: ChatMessageRecord) {
         RoundedCornerShape(topStart = 4.dp, topEnd = 18.dp, bottomStart = 18.dp, bottomEnd = 18.dp)
     }
     val containerColor = when (msg.role) {
-        ChatRole.USER -> MatchMonitorColors.Primary
+        ChatRole.USER -> MatchMonitorColors.PrimarySolid
         ChatRole.ASSISTANT -> MatchMonitorColors.Surface
         ChatRole.SYSTEM_ERROR -> MatchMonitorColors.WarningRedBg
     }
@@ -330,7 +330,7 @@ private fun ChatMessageBubble(msg: ChatMessageRecord) {
                             ) {
                                 Text(
                                     text = if (isError) "!" else "ر",
-                                    color = Color.White,
+                                    color = if (isError) Color.White else MatchMonitorColors.OnSecondary,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -456,35 +456,40 @@ private fun FormattedMarkdownContent(
     }
 }
 
-private fun parseInlineMarkdown(text: String): AnnotatedString = buildAnnotatedString {
-    val tokenRegex = Regex("""(\*\*[^*]+\*\*|`[^`]+`)""")
-    var lastIndex = 0
-    for (match in tokenRegex.findAll(text)) {
-        if (match.range.first > lastIndex) {
-            append(text.substring(lastIndex, match.range.first))
-        }
-        val token = match.value
-        when {
-            token.startsWith("**") && token.endsWith("**") -> {
-                withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
-                    append(token.substring(2, token.length - 2))
+@Composable
+private fun parseInlineMarkdown(text: String): AnnotatedString {
+    val codeBg = MatchMonitorColors.SurfaceVariant
+    val codeFg = MatchMonitorColors.Primary
+    return buildAnnotatedString {
+        val tokenRegex = Regex("""(\*\*[^*]+\*\*|`[^`]+`)""")
+        var lastIndex = 0
+        for (match in tokenRegex.findAll(text)) {
+            if (match.range.first > lastIndex) {
+                append(text.substring(lastIndex, match.range.first))
+            }
+            val token = match.value
+            when {
+                token.startsWith("**") && token.endsWith("**") -> {
+                    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
+                        append(token.substring(2, token.length - 2))
+                    }
+                }
+                token.startsWith("`") && token.endsWith("`") -> {
+                    withStyle(
+                        SpanStyle(
+                            fontFamily = FontFamily.Monospace,
+                            background = codeBg,
+                            color = codeFg
+                        )
+                    ) {
+                        append(" ${token.substring(1, token.length - 1)} ")
+                    }
                 }
             }
-            token.startsWith("`") && token.endsWith("`") -> {
-                withStyle(
-                    SpanStyle(
-                        fontFamily = FontFamily.Monospace,
-                        background = MatchMonitorColors.SurfaceVariant,
-                        color = MatchMonitorColors.Primary
-                    )
-                ) {
-                    append(" ${token.substring(1, token.length - 1)} ")
-                }
-            }
+            lastIndex = match.range.last + 1
         }
-        lastIndex = match.range.last + 1
-    }
-    if (lastIndex < text.length) {
-        append(text.substring(lastIndex))
+        if (lastIndex < text.length) {
+            append(text.substring(lastIndex))
+        }
     }
 }

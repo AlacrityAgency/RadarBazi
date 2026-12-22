@@ -15,13 +15,20 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import javax.inject.Inject
+import javax.inject.Named
 import javax.inject.Singleton
 
 @Singleton
 class DataAiProviderConfigRepository @Inject constructor(
     private val databaseLazy: Lazy<MatchMonitorDatabase>,
-    private val secretStore: SecretStore
+    private val secretStore: SecretStore,
+    @param:Named("defaultKayaApiKey") private val defaultKayaApiKey: String
 ) : AiProviderConfigRepository {
+
+    constructor(
+        databaseLazy: Lazy<MatchMonitorDatabase>,
+        secretStore: SecretStore
+    ) : this(databaseLazy, secretStore, "")
 
     private val seedMutex = Mutex()
     @Volatile
@@ -73,65 +80,56 @@ class DataAiProviderConfigRepository @Inject constructor(
         seedMutex.withLock {
             if (seeded) return
             val dao = dao()
-            if (dao.count() == 0) {
-                dao.insertAllIgnore(defaultTemplates().map { it.toEntity() })
+            val existing = dao.getAll()
+            val isLegacyUnconfiguredPlaceholderSet = existing.isNotEmpty() &&
+                existing.all { it.id in LEGACY_PLACEHOLDER_IDS && !secretStore.hasSecret(it.apiKeyAlias) && !it.isEnabled }
+
+            if (existing.isEmpty() || isLegacyUnconfiguredPlaceholderSet) {
+                if (isLegacyUnconfiguredPlaceholderSet) {
+                    existing.forEach { dao.deleteById(it.id) }
+                }
+                val defaults = defaultTemplates()
+                dao.insertAllIgnore(defaults.map { it.toEntity() })
+                if (defaultKayaApiKey.isNotBlank()) {
+                    defaults.firstOrNull { it.id == DEFAULT_KAYA_ID }?.let { kaya ->
+                        if (!secretStore.hasSecret(kaya.apiKeyAlias)) {
+                            secretStore.saveSecret(kaya.apiKeyAlias, defaultKayaApiKey.trim())
+                        }
+                    }
+                }
+            } else if (defaultKayaApiKey.isNotBlank()) {
+                existing.firstOrNull { it.id == DEFAULT_KAYA_ID }?.let { kaya ->
+                    if (!secretStore.hasSecret(kaya.apiKeyAlias)) {
+                        secretStore.saveSecret(kaya.apiKeyAlias, defaultKayaApiKey.trim())
+                    }
+                }
             }
             seeded = true
         }
     }
 
     companion object {
+        const val DEFAULT_KAYA_ID = "kayaai-deepseek"
+        const val DEFAULT_KAYA_ALIAS = "ai_key_kayaai-deepseek"
+        private val LEGACY_PLACEHOLDER_IDS = setOf("openai-default", "gemini-default", "claude-default")
+
         fun defaultTemplates(): List<AiProviderConfig> = listOf(
             AiProviderConfig(
-                id = "openai-default",
-                providerType = AiProviderType.OPENAI,
-                displayName = "OpenAI",
-                baseUrl = "https://api.openai.com",
-                modelId = "gpt-4o-mini",
+                id = DEFAULT_KAYA_ID,
+                providerType = AiProviderType.CUSTOM,
+                displayName = "KayaAI — DeepSeek v4.1 Flash",
+                baseUrl = "https://kayaai.ir/api/v1",
+                modelId = "deepseek/deepseek-v4.1-flash-1214",
                 endpointPath = "v1/chat/completions",
                 authHeaderName = "Authorization",
                 authScheme = "Bearer",
                 customHeaders = emptyMap(),
                 temperature = 0.1,
-                maxTokens = 2048,
-                timeoutSeconds = 45,
-                isEnabled = false,
-                isDefault = false,
-                apiKeyAlias = "ai_key_openai-default"
-            ),
-            AiProviderConfig(
-                id = "gemini-default",
-                providerType = AiProviderType.GEMINI,
-                displayName = "Google Gemini",
-                baseUrl = "https://generativelanguage.googleapis.com",
-                modelId = "gemini-2.5-flash",
-                endpointPath = "v1beta/models/{modelId}:generateContent",
-                authHeaderName = "x-goog-api-key",
-                authScheme = "",
-                customHeaders = emptyMap(),
-                temperature = 0.1,
-                maxTokens = 2048,
-                timeoutSeconds = 45,
-                isEnabled = false,
-                isDefault = false,
-                apiKeyAlias = "ai_key_gemini-default"
-            ),
-            AiProviderConfig(
-                id = "claude-default",
-                providerType = AiProviderType.CLAUDE,
-                displayName = "Anthropic Claude",
-                baseUrl = "https://api.anthropic.com",
-                modelId = "claude-sonnet-4-20250514",
-                endpointPath = "v1/messages",
-                authHeaderName = "x-api-key",
-                authScheme = "",
-                customHeaders = emptyMap(),
-                temperature = 0.1,
-                maxTokens = 2048,
-                timeoutSeconds = 45,
-                isEnabled = false,
-                isDefault = false,
-                apiKeyAlias = "ai_key_claude-default"
+                maxTokens = 4096,
+                timeoutSeconds = 60,
+                isEnabled = true,
+                isDefault = true,
+                apiKeyAlias = DEFAULT_KAYA_ALIAS
             )
         )
     }

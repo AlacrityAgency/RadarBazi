@@ -74,22 +74,34 @@ class SecretStoreAndAiProviderConfigTest {
     @Test
     fun aiProviderRepo_seedsDefaults_storesApiKeyOnlyInSecretStore_neverInRoom() = runTest {
         val initial = repo.getProviders()
-        assertEquals(3, initial.size)
-        assertTrue(initial.any { it.providerType == AiProviderType.OPENAI })
-        assertTrue(initial.any { it.providerType == AiProviderType.GEMINI })
-        assertTrue(initial.any { it.providerType == AiProviderType.CLAUDE })
-        assertNull(repo.getDefaultActiveProvider())
+        assertEquals(1, initial.size)
+        val kaya = initial.single()
+        assertEquals(DataAiProviderConfigRepository.DEFAULT_KAYA_ID, kaya.id)
+        assertEquals("https://kayaai.ir/api/v1", kaya.baseUrl)
+        assertEquals("deepseek/deepseek-v4.1-flash-1214", kaya.modelId)
+        assertTrue(kaya.isEnabled)
+        assertTrue(kaya.isDefault)
+        assertEquals(DataAiProviderConfigRepository.DEFAULT_KAYA_ID, repo.getDefaultActiveProvider()?.id)
 
         val plainApiKey = "AIzaSyTestGeminiSecretKey123456"
-        val updatedGemini = initial.first { it.providerType == AiProviderType.GEMINI }.copy(
+        val addedGemini = AiProviderConfig(
+            id = "gemini-custom",
+            providerType = AiProviderType.GEMINI,
+            displayName = "Google Gemini",
+            baseUrl = "https://generativelanguage.googleapis.com",
+            modelId = "gemini-2.5-flash",
+            endpointPath = "v1beta/models/{modelId}:generateContent",
+            authHeaderName = "x-goog-api-key",
+            authScheme = "",
             isEnabled = true,
-            isDefault = true
+            isDefault = true,
+            apiKeyAlias = "ai_key_gemini-custom"
         )
-        repo.upsertProvider(updatedGemini, plainApiKey)
+        repo.upsertProvider(addedGemini, plainApiKey)
 
         val defaultActive = repo.getDefaultActiveProvider()
         assertNotNull(defaultActive)
-        assertEquals("gemini-default", defaultActive?.id)
+        assertEquals("gemini-custom", defaultActive?.id)
         assertEquals(plainApiKey, secretStore.getSecret(defaultActive!!.apiKeyAlias))
 
         // Verify raw SQLite table contains alias ONLY and zero occurrence of plainApiKey
