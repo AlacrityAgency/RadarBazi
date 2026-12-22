@@ -28,3 +28,10 @@ keystore/default_ai.properties
 .kotlin/
 promo_video/
 ui_preview/
+*.exe
+*.spec
+windows_app/build/
+windows_app/dist/
+windows_app/_bundled_ai_seed.json
+windows_app/__pycache__/
+windows_app/icon.ico

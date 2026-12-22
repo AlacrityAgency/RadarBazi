@@ -1,0 +1,1088 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>رادار بازی — نسخه دسکتاپ ویندوز</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --font-sans: 'Vazirmatn', 'Segoe UI', Tahoma, sans-serif;
+      --font-mono: 'JetBrains Mono', Consolas, monospace;
+      --radius-sm: 10px;
+      --radius-md: 14px;
+      --radius-lg: 18px;
+      --radius-pill: 999px;
+      --transition: 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+
+    [data-theme="dark"] {
+      --bg: #0B111C;
+      --sidebar: #0E1624;
+      --surface: #121B2B;
+      --surface-2: #182438;
+      --hero-bg: linear-gradient(160deg, #162338 0%, #0F1727 100%);
+      --score-pill-bg: #0B1220;
+      --score-pill-border: #275A7E;
+      --border: #25344D;
+      --border-strong: #324666;
+      --text-primary: #F1F5F9;
+      --text-secondary: #94A3B8;
+      --primary: #38BDF8;
+      --primary-solid: #0284C7;
+      --primary-on: #FFFFFF;
+      --primary-soft: rgba(56, 189, 248, 0.14);
+      --live-bg: rgba(34, 197, 94, 0.15);
+      --live-text: #4ADE80;
+      --live-border: rgba(34, 197, 94, 0.35);
+      --amber-bg: rgba(245, 158, 11, 0.15);
+      --amber-text: #FBBF24;
+      --amber-border: rgba(245, 158, 11, 0.35);
+      --danger-bg: rgba(239, 68, 68, 0.15);
+      --danger-text: #FCA5A5;
+      --danger-border: rgba(239, 68, 68, 0.35);
+    }
+
+    [data-theme="light"] {
+      --bg: #F3F6FA;
+      --sidebar: #FFFFFF;
+      --surface: #FFFFFF;
+      --surface-2: #ECF1F7;
+      --hero-bg: linear-gradient(160deg, #FFFFFF 0%, #EDF4FC 100%);
+      --score-pill-bg: #E4EEF9;
+      --score-pill-border: #9CC3EA;
+      --border: #D0DCEB;
+      --border-strong: #B4C5DA;
+      --text-primary: #0F172A;
+      --text-secondary: #475569;
+      --primary: #0B5394;
+      --primary-solid: #0B5394;
+      --primary-on: #FFFFFF;
+      --primary-soft: #DCEBFA;
+      --live-bg: #E6F6EC;
+      --live-text: #157347;
+      --live-border: #A7DFBE;
+      --amber-bg: #FEF4E2;
+      --amber-text: #9A4D06;
+      --amber-border: #F5C97B;
+      --danger-bg: #FDECEC;
+      --danger-text: #B42318;
+      --danger-border: #F4B4B4;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      height: 100%;
+      font-family: var(--font-sans);
+      background: var(--bg);
+      color: var(--text-primary);
+      overflow: hidden;
+      user-select: none;
+    }
+    .selectable, input, textarea, select, pre, .chat-bubble { user-select: text; }
+    .tnum { font-variant-numeric: tabular-nums; font-feature-settings: "tnum"; }
+    .mono { font-family: var(--font-mono); direction: ltr; unicode-bidi: isolate; }
+
+    /* DESKTOP LAYOUT */
+    .app-layout {
+      display: grid;
+      grid-template-columns: 256px 1fr;
+      height: 100vh;
+    }
+
+    .sidebar {
+      background: var(--sidebar);
+      border-left: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      padding: 18px 14px;
+      gap: 16px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      padding: 4px 6px;
+    }
+    .brand-icon {
+      width: 40px; height: 40px; border-radius: 12px;
+      background: linear-gradient(145deg, #0B5394, #0EA5E9);
+      display: grid; place-items: center; color: #fff; flex-shrink: 0;
+    }
+    .brand-name { font-size: 16.5px; font-weight: 800; }
+    .brand-sub { font-size: 11px; color: var(--text-secondary); }
+
+    .nav-list { display: flex; flex-direction: column; gap: 5px; flex: 1; }
+    .nav-btn {
+      width: 100%; border: 1px solid transparent; background: transparent;
+      color: var(--text-secondary); font-family: var(--font-sans);
+      font-size: 13.5px; font-weight: 700; padding: 11px 12px;
+      border-radius: 12px; cursor: pointer;
+      display: flex; align-items: center; gap: 10px;
+      transition: background var(--transition), color var(--transition), border-color var(--transition);
+    }
+    .nav-btn:hover { background: var(--surface-2); color: var(--text-primary); }
+    .nav-btn.active {
+      background: var(--primary-soft);
+      color: var(--primary);
+      border-color: var(--score-pill-border);
+    }
+    .nav-badge {
+      margin-right: auto;
+      font-size: 11px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: var(--surface-2);
+      color: var(--text-secondary);
+    }
+
+    .sidebar-footer {
+      border-top: 1px solid var(--border);
+      padding-top: 12px;
+      display: flex; flex-direction: column; gap: 8px;
+    }
+
+    /* MAIN AREA */
+    .main-col {
+      display: flex; flex-direction: column; min-width: 0; height: 100vh;
+    }
+    .topbar {
+      height: 60px;
+      padding: 0 22px;
+      border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 12px;
+      background: var(--bg);
+      flex-shrink: 0;
+    }
+    .topbar h1 { font-size: 18px; font-weight: 800; }
+    .topbar-right { display: flex; align-items: center; gap: 8px; }
+
+    .content-scroll {
+      flex: 1; min-height: 0; overflow-y: auto;
+      padding: 20px 24px 32px;
+      display: flex; flex-direction: column; gap: 16px;
+    }
+    .content-scroll > * { flex-shrink: 0; }
+
+    /* CARDS & COMMON */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 16px;
+      display: flex; flex-direction: column; gap: 12px;
+    }
+    .card-hero {
+      background: var(--hero-bg);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-lg);
+      padding: 18px;
+      display: flex; flex-direction: column; gap: 14px;
+    }
+    .grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; }
+    .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+    @media (max-width: 1020px) { .grid-2 { grid-template-columns: 1fr; } }
+
+    .row-between { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+    .row-gap { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .section-title { font-size: 15px; font-weight: 800; }
+    .muted { font-size: 12.5px; color: var(--text-secondary); }
+
+    .pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 4px 11px; border-radius: 999px; font-size: 11.5px; font-weight: 700;
+      border: 1px solid transparent; white-space: nowrap;
+    }
+    .pill-live { background: var(--live-bg); color: var(--live-text); border-color: var(--live-border); }
+    .pill-primary { background: var(--primary-soft); color: var(--primary); border-color: var(--score-pill-border); }
+    .pill-amber { background: var(--amber-bg); color: var(--amber-text); border-color: var(--amber-border); }
+    .pill-danger { background: var(--danger-bg); color: var(--danger-text); border-color: var(--danger-border); }
+    .pill-neutral { background: var(--surface-2); color: var(--text-secondary); border-color: var(--border); }
+
+    .btn {
+      height: 40px; border-radius: 11px; font-family: var(--font-sans);
+      font-size: 13px; font-weight: 700; cursor: pointer;
+      display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+      padding: 0 15px; border: 1px solid transparent;
+      transition: opacity var(--transition), transform var(--transition), border-color var(--transition);
+    }
+    .btn:hover { opacity: 0.92; }
+    .btn:active { transform: scale(0.98); }
+    .btn-primary { background: var(--primary-solid); color: var(--primary-on); }
+    .btn-outline { background: var(--surface-2); color: var(--text-primary); border-color: var(--border-strong); }
+    .btn-danger { background: var(--danger-bg); color: var(--danger-text); border-color: var(--danger-border); }
+    .btn-sm { height: 34px; font-size: 12px; padding: 0 11px; border-radius: 9px; }
+    .icon-btn {
+      width: 38px; height: 38px; border-radius: 11px; border: 1px solid var(--border);
+      background: var(--surface); color: var(--primary); display: grid; place-items: center; cursor: pointer;
+    }
+
+    input, select, textarea {
+      background: var(--surface-2); color: var(--text-primary);
+      border: 1px solid var(--border-strong); border-radius: 11px;
+      font-family: var(--font-sans); font-size: 13px; padding: 9px 12px; outline: none;
+    }
+    input:focus, select:focus, textarea:focus { border-color: var(--primary); }
+
+    .kpi-box {
+      background: var(--surface-2); border: 1px solid var(--border);
+      border-radius: 14px; padding: 14px 10px; text-align: center;
+    }
+    .kpi-val { font-size: 22px; font-weight: 800; }
+    .kpi-lbl { font-size: 11.5px; color: var(--text-secondary); margin-top: 2px; }
+
+    /* SCOREBOARD (Strict LTR — Home LEFT, Score CENTER, Away RIGHT) */
+    .scoreboard-ltr {
+      direction: ltr;
+      display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 14px;
+    }
+    .team-col.home { text-align: left; }
+    .team-col.away { text-align: right; }
+    .team-role { font-size: 11px; font-weight: 700; display: block; direction: rtl; }
+    .team-role.home { color: var(--primary); }
+    .team-role.away { color: var(--text-secondary); }
+    .team-name { font-size: 15px; font-weight: 800; display: block; direction: rtl; margin-top: 2px; }
+    .score-pill {
+      background: var(--score-pill-bg); border: 1px solid var(--score-pill-border);
+      border-radius: 14px; padding: 8px 18px; font-size: 22px; font-weight: 800; white-space: nowrap;
+    }
+
+    /* QUARTER STRIP (Strict LTR Q1 -> Q4) */
+    .q-strip { direction: ltr; display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+    .q-box {
+      border: 1px solid var(--border); background: var(--surface-2);
+      border-radius: 12px; padding: 9px 6px; text-align: center; cursor: pointer;
+    }
+    .q-box.selected { background: var(--primary-soft); border-color: var(--primary); }
+    .q-lbl { font-size: 11px; color: var(--text-secondary); display: block; direction: rtl; }
+    .q-score { font-size: 14px; font-weight: 800; display: block; margin: 3px 0; }
+    .q-state { font-size: 10.5px; font-weight: 700; direction: rtl; display: block; }
+    .q-state.closed { color: var(--live-text); }
+    .q-state.live { color: var(--amber-text); }
+
+    /* 5-TAB BAR */
+    .tab-bar {
+      display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px;
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 13px; padding: 4px;
+    }
+    .tab-btn {
+      border: none; background: transparent; color: var(--text-secondary);
+      font-family: var(--font-sans); font-size: 12.5px; font-weight: 700;
+      padding: 8px; border-radius: 9px; cursor: pointer;
+    }
+    .tab-btn.active { background: var(--primary-solid); color: var(--primary-on); }
+
+    /* PAIRED ODDS TABLE (Strict LTR Left=Team1, Right=Team2) */
+    .paired-grid { direction: ltr; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .odds-cell {
+      direction: rtl; background: var(--surface-2); border: 1px solid var(--border);
+      border-radius: 12px; padding: 10px 12px; cursor: pointer; text-align: right;
+      display: flex; flex-direction: column; gap: 3px;
+    }
+    .odds-cell:hover { border-color: var(--primary); }
+    .odds-val { font-size: 16px; font-weight: 800; color: var(--primary); }
+
+    /* CHAT */
+    .chat-box { display: flex; flex-direction: column; gap: 10px; min-height: 360px; }
+    .chat-bubble {
+      border-radius: 15px; padding: 12px 15px; font-size: 13.5px; line-height: 1.8;
+      white-space: pre-wrap; max-width: 88%;
+    }
+    .chat-bubble.user {
+      align-self: flex-start; background: var(--primary-solid); color: var(--primary-on);
+      border-bottom-right-radius: 4px;
+    }
+    .chat-bubble.assistant {
+      align-self: flex-end; background: var(--surface); border: 1px solid var(--border-strong);
+      border-bottom-left-radius: 4px; width: 100%;
+    }
+    .chat-bubble.error {
+      align-self: flex-end; background: var(--danger-bg); border: 1px solid var(--danger-border);
+      color: var(--danger-text); width: 100%;
+    }
+
+    /* KV ROW */
+    .kv {
+      display: flex; justify-content: space-between; align-items: center; gap: 10px;
+      background: var(--surface-2); border-radius: 9px; padding: 8px 11px; font-size: 12.5px;
+    }
+
+    /* MODAL */
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(2, 6, 23, 0.65);
+      display: none; align-items: center; justify-content: center; z-index: 50; padding: 20px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-card {
+      width: 100%; max-width: 520px; max-height: 88vh; overflow-y: auto;
+      background: var(--surface); border: 1px solid var(--border-strong);
+      border-radius: 20px; padding: 20px; display: flex; flex-direction: column; gap: 12px;
+    }
+    .field { display: flex; flex-direction: column; gap: 5px; }
+    .field label { font-size: 12px; font-weight: 700; color: var(--text-secondary); }
+
+    .segmented {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px;
+      background: var(--surface-2); border: 1px solid var(--border);
+      border-radius: 12px; padding: 4px;
+    }
+    .segmented button {
+      border: none; background: transparent; color: var(--text-secondary);
+      font-family: var(--font-sans); font-size: 13px; font-weight: 700;
+      padding: 9px; border-radius: 9px; cursor: pointer;
+    }
+    .segmented button.active { background: var(--primary-solid); color: var(--primary-on); }
+
+    .toast {
+      position: fixed; bottom: 18px; left: 22px; z-index: 60;
+      background: var(--surface); border: 1px solid var(--primary);
+      color: var(--text-primary); padding: 10px 16px; border-radius: 12px;
+      font-size: 12.5px; font-weight: 700; box-shadow: 0 12px 32px rgba(0,0,0,0.35);
+      display: none;
+    }
+    .toast.show { display: block; }
+  </style>
+</head>
+<body>
+  <div class="app-layout">
+    <!-- SIDEBAR -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-icon">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 12h4l2.5-6 4 12 2.5-6H21"/>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-name">رادار بازی</div>
+          <div class="brand-sub">نسخه ویندوز v1.1.0</div>
+        </div>
+      </div>
+
+      <nav class="nav-list">
+        <button class="nav-btn active" data-tab="home" onclick="go('home')">
+          <span>خانه و پایش زنده</span>
+        </button>
+        <button class="nav-btn" data-tab="matches" onclick="go('matches')">
+          <span>مسابقات ثبت‌شده</span>
+          <span class="nav-badge tnum" id="nav-match-count">0</span>
+        </button>
+        <button class="nav-btn" data-tab="chat" onclick="go('chat')">
+          <span>چت‌بات هوش مصنوعی</span>
+        </button>
+        <button class="nav-btn" data-tab="models" onclick="go('models')">
+          <span>مدل‌های هوش مصنوعی</span>
+        </button>
+        <button class="nav-btn" data-tab="settings" onclick="go('settings')">
+          <span>تنظیمات و تم</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div id="sidebar-monitor-pill" class="pill pill-neutral" style="justify-content:center">پایش متوقف</div>
+        <div id="sidebar-mode-pill" class="pill pill-primary" style="justify-content:center">آرشیو SQLite • ۱۴ روز</div>
+      </div>
+    </aside>
+
+    <!-- MAIN -->
+    <div class="main-col">
+      <header class="topbar">
+        <h1 id="page-title">پایشگر هوشمند مسابقات</h1>
+        <div class="topbar-right">
+          <button class="btn btn-outline btn-sm" onclick="importJsonFile()">ورود JSON (از اندروید)</button>
+          <button class="btn btn-outline btn-sm" onclick="exportAllJson()">خروجی JSON</button>
+          <button class="icon-btn" id="theme-toggle-btn" onclick="toggleTheme()" title="تغییر تم تاریک / روشن">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <main class="content-scroll" id="main-content"></main>
+    </div>
+  </div>
+
+  <!-- MODAL -->
+  <div class="modal-backdrop" id="modal-backdrop" onclick="if(event.target===this) closeModal()">
+    <div class="modal-card" id="modal-card"></div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const app = {
+      tab: 'home',
+      selectedMatchId: null,
+      selectedQuarter: 'OVERALL',
+      chatScopeMatchId: '',
+      isSendingChat: false,
+      snapshot: {
+        prefs: { themeMode: 'DARK', retentionMode: 'ARCHIVE', archiveRetentionDays: 14, targetWindowFilter: '1xBet', debounceMs: 600 },
+        monitor: { isRunning: false, targetFilter: '1xBet', lastWindowTitle: null, lastLinesCount: 0, lastError: null },
+        stats: { matches: 0, scoringEvents: 0, oddsHistory: 0, observations: 0 },
+        matches: [],
+        providers: [],
+        chatMessages: [],
+        openWindows: []
+      },
+      matchDetail: null,
+      providerTestResults: {}
+    };
+
+    function api() { return window.pywebview && window.pywebview.api; }
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => el.classList.remove('show'), 3200);
+    }
+
+    function applyTheme(mode) {
+      let effective = mode;
+      if (mode === 'SYSTEM') {
+        effective = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'DARK' : 'LIGHT';
+      }
+      document.documentElement.setAttribute('data-theme', effective === 'LIGHT' ? 'light' : 'dark');
+      const btn = document.getElementById('theme-toggle-btn');
+      btn.innerHTML = effective === 'LIGHT'
+        ? `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>`
+        : `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>`;
+    }
+
+    async function refreshState(alsoDetail = false) {
+      if (!api()) return;
+      app.snapshot = await api().get_state();
+      applyTheme(app.snapshot.prefs.themeMode || 'DARK');
+      if (alsoDetail && app.selectedMatchId) {
+        app.matchDetail = await api().get_match_detail(app.selectedMatchId);
+      }
+      render();
+    }
+
+    function go(tab) {
+      app.tab = tab;
+      if (tab !== 'detail') app.matchDetail = null;
+      render();
+      refreshState(tab === 'detail');
+    }
+
+    async function openMatchDetail(matchId) {
+      app.selectedMatchId = matchId;
+      app.selectedQuarter = 'OVERALL';
+      app.tab = 'detail';
+      if (api()) app.matchDetail = await api().get_match_detail(matchId);
+      render();
+    }
+
+    async function toggleTheme() {
+      const cur = document.documentElement.getAttribute('data-theme');
+      const next = cur === 'dark' ? 'LIGHT' : 'DARK';
+      await setThemeMode(next);
+    }
+
+    async function setThemeMode(mode) {
+      applyTheme(mode);
+      if (api()) {
+        await api().update_prefs({ themeMode: mode });
+        await refreshState(app.tab === 'detail');
+      }
+    }
+
+    async function setRetentionMode(mode) {
+      if (!api()) return;
+      await api().update_prefs({ retentionMode: mode });
+      showToast(mode === 'LIVE' ? 'حالت زنده (فقط RAM) فعال شد.' : 'حالت آرشیو SQLite فعال شد.');
+      await refreshState(false);
+    }
+
+    async function startMonitoring() {
+      if (!api()) return;
+      const flt = document.getElementById('win-filter-input')?.value || app.snapshot.prefs.targetWindowFilter || '1xBet';
+      await api().start_monitoring(flt);
+      showToast('پایش فقط‌خواندنی پنجره ویندوز شروع شد.');
+      await refreshState(false);
+    }
+
+    async function stopMonitoring() {
+      if (!api()) return;
+      await api().stop_monitoring();
+      showToast('پایش متوقف شد.');
+      await refreshState(false);
+    }
+
+    async function refreshWindows() {
+      if (!api()) return;
+      app.snapshot.openWindows = await api().list_open_windows();
+      render();
+    }
+
+    async function runSimulation() {
+      if (!api()) return;
+      const res = await api().run_simulation();
+      showToast(`شبیه‌ساز با موفقیت اجرا شد (${res.matches} مسابقه ثبت شد).`);
+      await refreshState(false);
+    }
+
+    async function deleteMatch(matchId) {
+      if (!api()) return;
+      await api().delete_match(matchId);
+      if (app.selectedMatchId === matchId) { app.selectedMatchId = null; app.tab = 'matches'; }
+      showToast('مسابقه از دیتابیس حذف شد.');
+      await refreshState(false);
+    }
+
+    async function clearAllData() {
+      if (!api()) return;
+      await api().delete_all_data();
+      app.selectedMatchId = null;
+      app.matchDetail = null;
+      showToast('تمامی داده‌های پایش پاک‌سازی شدند.');
+      await refreshState(false);
+    }
+
+    async function exportAllJson(matchId = null) {
+      if (!api()) return;
+      const res = await api().export_json_dialog(matchId);
+      if (res.ok) showToast('فایل JSON با موفقیت ذخیره شد: ' + res.path);
+      else if (res.message) showToast(res.message);
+    }
+
+    async function importJsonFile() {
+      if (!api()) return;
+      const res = await api().import_json_dialog();
+      if (res.ok) {
+        showToast(`${res.imported} مسابقه از فایل JSON با موفقیت وارد شد.`);
+        await refreshState(false);
+      } else if (res.message) {
+        showToast(res.message);
+      }
+    }
+
+    async function testProvider(id) {
+      if (!api()) return;
+      app.providerTestResults[id] = { ok: null, message: 'در حال تست اتصال زنده...' };
+      render();
+      const res = await api().test_ai_provider(id);
+      app.providerTestResults[id] = res;
+      showToast(res.message);
+      render();
+    }
+
+    async function setDefaultProvider(id) {
+      if (!api()) return;
+      await api().set_default_ai_provider(id);
+      showToast('مدل پیش‌فرض به‌روزرسانی شد.');
+      await refreshState(false);
+    }
+
+    async function deleteProvider(id) {
+      if (!api()) return;
+      await api().delete_ai_provider(id);
+      showToast('مدل حذف شد.');
+      await refreshState(false);
+    }
+
+    async function sendChat(overrideText = null) {
+      if (!api() || app.isSendingChat) return;
+      const inp = document.getElementById('chat-input');
+      const q = (overrideText !== null ? overrideText : (inp ? inp.value : '')).trim();
+      if (!q) return;
+      if (inp) inp.value = '';
+      app.isSendingChat = true;
+      render();
+      try {
+        await api().ask_chatbot(q, app.chatScopeMatchId || null);
+      } finally {
+        app.isSendingChat = false;
+        await refreshState(false);
+      }
+    }
+
+    async function clearChat() {
+      if (!api()) return;
+      await api().clear_chat();
+      await refreshState(false);
+    }
+
+    function openAddModelModal(existingId = null) {
+      const p = existingId ? app.snapshot.providers.find(x => x.id === existingId) : null;
+      const card = document.getElementById('modal-card');
+      card.innerHTML = `
+        <div class="row-between">
+          <div class="section-title">${p ? 'ویرایش مدل هوش مصنوعی' : 'افزودن مدل هوش مصنوعی جدید'}</div>
+          <button class="btn btn-outline btn-sm" onclick="closeModal()">✕</button>
+        </div>
+        <div class="field">
+          <label>پروتکل / نوع سرویس</label>
+          <select id="fm-type" onchange="applyModelPreset(this.value)">
+            <option value="CUSTOM" ${(!p || p.providerType === 'CUSTOM') ? 'selected' : ''}>OpenAI-Compatible (KayaAI / DeepSeek / OpenRouter)</option>
+            <option value="OPENAI" ${p?.providerType === 'OPENAI' ? 'selected' : ''}>OpenAI رسمی</option>
+            <option value="GEMINI" ${p?.providerType === 'GEMINI' ? 'selected' : ''}>Google Gemini (پروتکل اختصاصی)</option>
+            <option value="CLAUDE" ${p?.providerType === 'CLAUDE' ? 'selected' : ''}>Anthropic Claude (پروتکل اختصاصی)</option>
+          </select>
+        </div>
+        <div class="field"><label>نام نمایشی</label><input id="fm-name" value="${p ? p.displayName : ''}" placeholder="مثلاً: KayaAI DeepSeek یا Gemini 2.5" /></div>
+        <div class="field"><label>Base URL</label><input id="fm-url" class="mono" value="${p ? p.baseUrl : 'https://kayaai.ir/api/v1'}" /></div>
+        <div class="field"><label>Model ID</label><input id="fm-model" class="mono" value="${p ? p.modelId : ''}" placeholder="deepseek/deepseek-v4.1-flash-1214" /></div>
+        <div class="field"><label>Endpoint Path</label><input id="fm-ep" class="mono" value="${p ? p.endpointPath : 'v1/chat/completions'}" /></div>
+        <div class="field">
+          <label>API Key (رمزنگاری با Windows DPAPI)</label>
+          <input id="fm-key" class="mono" type="password" placeholder="${p?.hasApiKey ? 'خالی بگذارید تا کلید فعلی حفظ شود' : 'sk-...'}" />
+        </div>
+        <div class="row-gap" style="justify-content:flex-end;margin-top:6px">
+          <button class="btn btn-outline" onclick="closeModal()">انصراف</button>
+          <button class="btn btn-primary" onclick="saveModelForm('${p ? p.id : ''}')">ذخیره مدل</button>
+        </div>
+      `;
+      document.getElementById('modal-backdrop').classList.add('open');
+    }
+
+    function applyModelPreset(type) {
+      const u = document.getElementById('fm-url');
+      const m = document.getElementById('fm-model');
+      const e = document.getElementById('fm-ep');
+      if (type === 'OPENAI') { u.value = 'https://api.openai.com'; m.value = 'gpt-4o-mini'; e.value = 'v1/chat/completions'; }
+      else if (type === 'GEMINI') { u.value = 'https://generativelanguage.googleapis.com'; m.value = 'gemini-2.5-flash'; e.value = 'v1beta/models/{modelId}:generateContent'; }
+      else if (type === 'CLAUDE') { u.value = 'https://api.anthropic.com'; m.value = 'claude-sonnet-4-20250514'; e.value = 'v1/messages'; }
+      else { u.value = 'https://kayaai.ir/api/v1'; m.value = 'deepseek/deepseek-v4.1-flash-1214'; e.value = 'v1/chat/completions'; }
+    }
+
+    async function saveModelForm(existingId) {
+      if (!api()) return;
+      const type = document.getElementById('fm-type').value;
+      const payload = {
+        id: existingId || '',
+        providerType: type,
+        displayName: document.getElementById('fm-name').value.trim() || type,
+        baseUrl: document.getElementById('fm-url').value.trim(),
+        modelId: document.getElementById('fm-model').value.trim(),
+        endpointPath: document.getElementById('fm-ep').value.trim(),
+        authHeaderName: type === 'GEMINI' ? 'x-goog-api-key' : (type === 'CLAUDE' ? 'x-api-key' : 'Authorization'),
+        authScheme: (type === 'GEMINI' || type === 'CLAUDE') ? '' : 'Bearer',
+        isEnabled: true,
+        isDefault: !existingId ? false : (app.snapshot.providers.find(x => x.id === existingId)?.isDefault || false)
+      };
+      const key = document.getElementById('fm-key').value.trim();
+      await api().save_ai_provider(payload, key || null);
+      closeModal();
+      showToast('مدل هوش مصنوعی ذخیره شد.');
+      await refreshState(false);
+    }
+
+    function openOddsModal(marketName, selectionName) {
+      if (!app.matchDetail) return;
+      const rows = app.matchDetail.oddsHistory.filter(o => o.market_name === marketName && o.selection_name === selectionName);
+      const card = document.getElementById('modal-card');
+      card.innerHTML = `
+        <div class="row-between">
+          <div>
+            <div class="section-title">${marketName} — ${selectionName}</div>
+            <div class="muted">${rows.length} رکورد تاریخچه ثبت‌شده</div>
+          </div>
+          <button class="btn btn-outline btn-sm" onclick="closeModal()">✕</button>
+        </div>
+        ${rows.map(r => `
+          <div class="kv tnum">
+            <span>${r.source_reported_time || r.observed_wall_iso.slice(11, 19)}</span>
+            <strong style="color:var(--primary)">${r.previous_odds_raw ? r.previous_odds_raw + ' ← ' : ''}${r.new_odds_raw}</strong>
+          </div>
+        `).join('')}
+      `;
+      document.getElementById('modal-backdrop').classList.add('open');
+    }
+
+    function closeModal() {
+      document.getElementById('modal-backdrop').classList.remove('open');
+    }
+
+    function statusFa(s) {
+      if (s === 'IN_PROGRESS') return 'در حال برگزاری';
+      if (s === 'FINISHED') return 'پایان یافته';
+      return 'نامشخص';
+    }
+
+    function renderHome() {
+      const s = app.snapshot;
+      const latest = s.matches[0];
+      const activeProvider = s.providers.find(p => p.isDefault && p.isEnabled) || s.providers[0];
+      return `
+        <div class="grid-4 tnum">
+          <div class="kpi-box"><div class="kpi-val">${s.stats.matches}</div><div class="kpi-lbl">مسابقات ثبت‌شده</div></div>
+          <div class="kpi-box"><div class="kpi-val">${s.stats.scoringEvents}</div><div class="kpi-lbl">رویدادهای امتیاز</div></div>
+          <div class="kpi-box"><div class="kpi-val">${s.stats.oddsHistory}</div><div class="kpi-lbl">تاریخچه ضرایب</div></div>
+          <div class="kpi-box"><div class="kpi-val">${s.stats.observations}</div><div class="kpi-lbl">مشاهدات خام</div></div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <div class="row-between">
+              <div class="section-title">کنترل پایش فقط‌خواندنی ویندوز (UI Automation)</div>
+              <span class="pill ${s.monitor.isRunning ? 'pill-live' : 'pill-neutral'}">${s.monitor.isRunning ? 'پایش فعال' : 'متوقف'}</span>
+            </div>
+            <div class="muted">پنجره مرورگر (Chrome / Edge / Firefox) یا اپلیکیشن 1xBet را انتخاب کنید؛ برنامه بدون هیچ کلیک یا لمس، داده‌های صفحه را زنده استخراج می‌کند.</div>
+            <div class="row-gap">
+              <input id="win-filter-input" style="flex:1" value="${s.prefs.targetWindowFilter || '1xBet'}" placeholder="عنوان یا کلیدواژه پنجره هدف (مثلاً 1xBet یا Chrome)" />
+              <button class="btn btn-outline btn-sm" onclick="refreshWindows()">بروزرسانی پنجره‌ها</button>
+            </div>
+            ${s.openWindows.length ? `
+              <div class="row-gap">
+                ${s.openWindows.slice(0, 6).map(w => `
+                  <button class="btn btn-outline btn-sm" onclick="document.getElementById('win-filter-input').value='${w.title.replace(/'/g, '')}'">${w.title.slice(0, 28)}</button>
+                `).join('')}
+              </div>
+            ` : ''}
+            <div class="row-gap">
+              <button class="btn btn-primary" onclick="startMonitoring()">شروع پایش زنده</button>
+              <button class="btn btn-outline" onclick="stopMonitoring()">توقف پایش</button>
+              <button class="btn btn-outline" onclick="runSimulation()">اجرای شبیه‌ساز (۲ مسابقه واقعی)</button>
+            </div>
+            ${s.monitor.lastWindowTitle ? `<div class="muted tnum">آخرین پنجره خوانده‌شده: <strong>${s.monitor.lastWindowTitle}</strong> (${s.monitor.lastLinesCount} نود متنی)</div>` : ''}
+            ${s.monitor.lastError ? `<div class="pill pill-danger">${s.monitor.lastError}</div>` : ''}
+          </div>
+
+          <div class="card">
+            <div class="row-between">
+              <div class="section-title">سرویس هوش مصنوعی فعال</div>
+              <button class="btn btn-outline btn-sm" onclick="go('models')">مدیریت مدل‌ها</button>
+            </div>
+            ${activeProvider ? `
+              <div class="kv"><span>سرویس پیش‌فرض</span><strong>${activeProvider.displayName}</strong></div>
+              <div class="kv"><span>Model ID</span><span class="mono">${activeProvider.modelId}</span></div>
+              <div class="kv"><span>Base URL</span><span class="mono">${activeProvider.baseUrl}</span></div>
+              <div class="row-gap">
+                <span class="pill pill-live">پیش‌فرض فعال</span>
+                <span class="pill ${activeProvider.hasApiKey ? 'pill-primary' : 'pill-amber'}">${activeProvider.hasApiKey ? 'کلید رمزنگاری‌شده (Windows DPAPI)' : 'بدون کلید API'}</span>
+              </div>
+            ` : `<div class="muted">هیچ مدلی تعریف نشده است.</div>`}
+          </div>
+        </div>
+
+        ${latest ? `
+          <div class="card-hero">
+            <div class="row-between">
+              <span class="muted" style="font-weight:700">${latest.title}</span>
+              <span class="pill ${latest.status === 'IN_PROGRESS' ? 'pill-live' : 'pill-primary'}">${statusFa(latest.status)} • ${latest.source_reported_clock || '—'}</span>
+            </div>
+            <div class="scoreboard-ltr" dir="ltr">
+              <div class="team-col home"><span class="team-role home">میزبان (تیم ۱)</span><span class="team-name">${latest.home_team}</span></div>
+              <div class="score-pill tnum" dir="ltr"><bdi dir="ltr">${latest.home_score ?? '؟'} - ${latest.away_score ?? '؟'}</bdi></div>
+              <div class="team-col away"><span class="team-role away">میهمان (تیم ۲)</span><span class="team-name">${latest.away_team}</span></div>
+            </div>
+            <div class="row-gap">
+              <button class="btn btn-primary" onclick="openMatchDetail('${latest.match_id}')">جزئیات کامل، کوارترهای ۱ تا ۴ و جداول ضرایب</button>
+              <button class="btn btn-outline" onclick="app.chatScopeMatchId='${latest.match_id}';go('chat')">تحلیل این مسابقه در چت‌بات</button>
+            </div>
+          </div>
+        ` : `
+          <div class="card" style="align-items:center;text-align:center;padding:30px">
+            <div class="section-title">هنوز مسابقه‌ای ثبت نشده است</div>
+            <div class="muted">می‌توانید پایش زنده پنجره 1xBet را شروع کنید، فایل JSON خروجی گوشی اندروید را وارد کنید یا «اجرای شبیه‌ساز» را بزنید.</div>
+          </div>
+        `}
+      `;
+    }
+
+    function renderMatches() {
+      const list = app.snapshot.matches;
+      return `
+        <div class="row-between">
+          <div class="section-title">فهرست مسابقات ثبت‌شده (${list.length} مورد)</div>
+          <div class="row-gap">
+            <button class="btn btn-outline btn-sm" onclick="importJsonFile()">ورود JSON از گوشی</button>
+            <button class="btn btn-outline btn-sm" onclick="runSimulation()">افزودن نمونه شبیه‌ساز</button>
+            <button class="btn btn-danger btn-sm" onclick="clearAllData()">پاک‌سازی کل داده‌ها</button>
+          </div>
+        </div>
+        ${list.length === 0 ? `<div class="card"><div class="muted">مسابقه‌ای ثبت نشده است.</div></div>` : list.map(m => `
+          <div class="card" style="cursor:pointer" onclick="openMatchDetail('${m.match_id}')">
+            <div class="row-between">
+              <span class="muted" style="font-weight:700">${m.title}</span>
+              <span class="pill ${m.status === 'IN_PROGRESS' ? 'pill-live' : 'pill-primary'}">${statusFa(m.status)}</span>
+            </div>
+            <div class="scoreboard-ltr" dir="ltr">
+              <div class="team-col home"><span class="team-role home">میزبان (تیم ۱)</span><span class="team-name">${m.home_team}</span></div>
+              <div class="score-pill tnum" dir="ltr" style="font-size:18px;padding:6px 14px"><bdi dir="ltr">${m.home_score ?? '؟'} - ${m.away_score ?? '؟'}</bdi></div>
+              <div class="team-col away"><span class="team-role away">میهمان (تیم ۲)</span><span class="team-name">${m.away_team}</span></div>
+            </div>
+            <div class="row-between tnum" style="border-top:1px solid var(--border);padding-top:10px">
+              <span class="muted">کوارتر: ${m.current_quarter} • ساعت: ${m.source_reported_clock || '—'} • امتیازها: ${m.scoringEventCount} • ضرایب: ${m.oddsChangeCount}</span>
+              <div class="row-gap" onclick="event.stopPropagation()">
+                <button class="btn btn-outline btn-sm" onclick="exportAllJson('${m.match_id}')">خروجی JSON</button>
+                <button class="btn btn-danger btn-sm" onclick="deleteMatch('${m.match_id}')">حذف</button>
+              </div>
+            </div>
+          </div>
+        `).join('')}
+      `;
+    }
+
+    function renderDetail() {
+      const d = app.matchDetail;
+      if (!d) return `<div class="card"><div class="muted">در حال بارگذاری جزئیات مسابقه...</div></div>`;
+      const m = d.match;
+      const qMap = {};
+      d.quarters.forEach(q => { qMap[q.quarter] = q; });
+      const tabs = [
+        { k: 'OVERALL', l: 'کلی' }, { k: 'Q1', l: 'Q1' }, { k: 'Q2', l: 'Q2' }, { k: 'Q3', l: 'Q3' }, { k: 'Q4', l: 'Q4' }
+      ];
+      const filteredEvents = app.selectedQuarter === 'OVERALL'
+        ? d.scoringEvents
+        : d.scoringEvents.filter(e => e.quarter === app.selectedQuarter);
+      const filteredOdds = app.selectedQuarter === 'OVERALL'
+        ? d.oddsHistory
+        : d.oddsHistory.filter(o => o.quarter === app.selectedQuarter);
+
+      // Group odds by market -> unique selection latest
+      const markets = {};
+      filteredOdds.forEach(o => {
+        if (!markets[o.market_name]) markets[o.market_name] = {};
+        if (!markets[o.market_name][o.selection_name]) {
+          markets[o.market_name][o.selection_name] = { latest: o, count: 0, start: o.odds_value_raw };
+        }
+        markets[o.market_name][o.selection_name].latest = o;
+        markets[o.market_name][o.selection_name].count += 1;
+      });
+
+      return `
+        <div class="row-between">
+          <button class="btn btn-outline btn-sm" onclick="go('matches')">← بازگشت به فهرست مسابقات</button>
+          <div class="row-gap">
+            <button class="btn btn-primary btn-sm" onclick="app.chatScopeMatchId='${m.match_id}';go('chat')">تحلیل در چت‌بات</button>
+            <button class="btn btn-outline btn-sm" onclick="exportAllJson('${m.match_id}')">ذخیره JSON</button>
+            <button class="btn btn-danger btn-sm" onclick="deleteMatch('${m.match_id}')">حذف مسابقه</button>
+          </div>
+        </div>
+
+        <div class="card-hero">
+          <div class="row-between">
+            <span class="muted" style="font-weight:700">${m.title}</span>
+            <span class="pill ${m.status === 'IN_PROGRESS' ? 'pill-live' : 'pill-primary'}">${statusFa(m.status)} • ساعت ${m.source_reported_clock || '—'}</span>
+          </div>
+          <div class="scoreboard-ltr" dir="ltr">
+            <div class="team-col home"><span class="team-role home">میزبان (تیم ۱)</span><span class="team-name">${m.home_team}</span></div>
+            <div class="score-pill tnum" dir="ltr"><bdi dir="ltr">${m.home_score ?? '؟'} - ${m.away_score ?? '؟'}</bdi></div>
+            <div class="team-col away"><span class="team-role away">میهمان (تیم ۲)</span><span class="team-name">${m.away_team}</span></div>
+          </div>
+          <div class="q-strip tnum" dir="ltr">
+            ${['Q1','Q2','Q3','Q4'].map((qk, i) => {
+              const q = qMap[qk];
+              const closed = q && q.ended_wall_ms;
+              return `
+                <div class="q-box ${app.selectedQuarter === qk ? 'selected' : ''}" onclick="app.selectedQuarter='${qk}';render()">
+                  <span class="q-lbl">کوارتر ${i+1}</span>
+                  <span class="q-score"><bdi dir="ltr">${q && q.home_quarter_score != null ? q.home_quarter_score + ' - ' + q.away_quarter_score : '—'}</bdi></span>
+                  <span class="q-state ${closed ? 'closed' : 'live'}">${closed ? 'بسته‌شده' : (m.current_quarter === qk ? 'جاری' : '—')}</span>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+
+        <div class="tab-bar">
+          ${tabs.map(t => `<button class="tab-btn ${app.selectedQuarter === t.k ? 'active' : ''}" onclick="app.selectedQuarter='${t.k}';render()">${t.l}</button>`).join('')}
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <div class="section-title">جداول ضرایب (${filteredOdds.length} رکورد)</div>
+            ${Object.keys(markets).length === 0 ? `<div class="muted">ضریبی در این بخش ثبت نشده است.</div>` : Object.entries(markets).map(([mName, selMap]) => `
+              <div style="display:flex;flex-direction:column;gap:8px">
+                <div class="row-between"><strong>جدول ${mName}</strong><span class="pill pill-primary">${Object.keys(selMap).length} گزینه</span></div>
+                <div class="paired-grid">
+                  ${Object.entries(selMap).map(([sName, info]) => `
+                    <button class="odds-cell" onclick="openOddsModal('${mName.replace(/'/g,"\\'")}', '${sName.replace(/'/g,"\\'")}')">
+                      <span style="font-size:12px;font-weight:700">${sName}</span>
+                      <div class="row-between">
+                        <span class="odds-val tnum">${info.latest.new_odds_raw}</span>
+                        <span style="font-size:11px;color:var(--primary)">تاریخچه (${info.count}) ›</span>
+                      </div>
+                      <span class="muted tnum" style="font-size:11px">شروع ${info.start} • ${info.latest.source_reported_time || ''}</span>
+                    </button>
+                  `).join('')}
+                </div>
+              </div>
+            `).join('')}
+          </div>
+
+          <div class="card">
+            <div class="section-title">رویدادهای امتیاز (${filteredEvents.length} رویداد)</div>
+            ${filteredEvents.length === 0 ? `<div class="muted">رویداد امتیازی در این بخش ثبت نشده است.</div>` : filteredEvents.slice().reverse().map(ev => `
+              <div class="kv tnum">
+                <div>
+                  <strong>${ev.scoring_team_name}</strong>
+                  <span class="pill pill-live" style="margin-right:6px">+${ev.points_scored ?? '؟'}</span>
+                  <div class="muted" style="font-size:11px;margin-top:2px">${ev.quarter} • نتیجه <bdi dir="ltr">${ev.home_score_after ?? '؟'} - ${ev.away_score_after ?? '؟'}</bdi></div>
+                </div>
+                <span class="pill pill-primary" dir="ltr">${ev.match_minute != null ? String(ev.match_minute).padStart(2,'0') + ':' + String(ev.match_second || 0).padStart(2,'0') : 'نامشخص'}</span>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderChat() {
+      const s = app.snapshot;
+      return `
+        <div class="row-between">
+          <div class="row-gap">
+            <span class="muted" style="font-weight:700">محدوده تحلیل:</span>
+            <select onchange="app.chatScopeMatchId=this.value">
+              <option value="" ${!app.chatScopeMatchId ? 'selected' : ''}>همه مسابقات ثبت‌شده (${s.matches.length} مسابقه — پردازش دسته‌ای)</option>
+              ${s.matches.map(m => `<option value="${m.match_id}" ${app.chatScopeMatchId === m.match_id ? 'selected' : ''}>${m.home_team} - ${m.away_team} (${m.home_score ?? '؟'}-${m.away_score ?? '؟'})</option>`).join('')}
+            </select>
+          </div>
+          <button class="btn btn-outline btn-sm" onclick="clearChat()">پاک کردن گفتگو</button>
+        </div>
+
+        <div class="row-gap">
+          <button class="btn btn-outline btn-sm" onclick="sendChat('نتیجه کوارترهای ۱ تا ۴ و روند امتیازگیری هر تیم را بررسی و مقایسه کن')">مقایسه کوارترهای ۱ تا ۴</button>
+          <button class="btn btn-outline btn-sm" onclick="sendChat('تعداد امتیازهای ۲ امتیازی و ۳ امتیازی هر تیم و فاصله زمانی امتیازهای پایانی کوارتر ۴ چطور بود؟')">آمار ۲ و ۳ امتیازی و Q4</button>
+          <button class="btn btn-outline btn-sm" onclick="sendChat('روند تغییرات ضرایب هندیکپ و مجموع را به ترتیب زمانی تحلیل کن')">روند تغییرات ضرایب</button>
+        </div>
+
+        <div class="card chat-box">
+          ${s.chatMessages.length === 0 ? `<div class="muted" style="text-align:center;padding:40px">سوال تحلیلی خود را درباره یک مسابقه یا کل مسابقات ۲۴ ساعت بپرسید. پاسخ مستقیماً از داده‌های دقیق دیتابیس توسط مدل فعال (KayaAI DeepSeek) تولید می‌شود.</div>` : s.chatMessages.map(msg => `
+            <div class="chat-bubble ${msg.role}">
+              ${msg.role !== 'user' && msg.provider_used ? `<div style="font-size:11px;font-weight:800;color:var(--primary);margin-bottom:4px">${msg.provider_used} • ${msg.batch_count} دسته</div>` : ''}
+              ${msg.content}
+            </div>
+          `).join('')}
+          ${app.isSendingChat ? `<div class="pill pill-primary">در حال ارسال داده‌های دقیق دیتابیس به مدل و دریافت تحلیل...</div>` : ''}
+        </div>
+
+        <div class="row-gap">
+          <input id="chat-input" style="flex:1" placeholder="سوال تحلیلی خود را بنویسید..." onkeydown="if(event.key==='Enter') sendChat()" />
+          <button class="btn btn-primary" onclick="sendChat()" ${app.isSendingChat ? 'disabled' : ''}>ارسال به چت‌بات</button>
+        </div>
+      `;
+    }
+
+    function renderModels() {
+      const list = app.snapshot.providers;
+      return `
+        <div class="row-between">
+          <div>
+            <div class="section-title">مدل‌های هوش مصنوعی</div>
+            <div class="muted">کلیدهای API به‌صورت محلی با Windows DPAPI رمزنگاری می‌شوند و فقط به سرویس انتخابی کاربر ارسال می‌گردند.</div>
+          </div>
+          <button class="btn btn-primary" onclick="openAddModelModal()">+ افزودن مدل جدید</button>
+        </div>
+
+        ${list.map(p => {
+          const tRes = app.providerTestResults[p.id];
+          return `
+            <div class="card">
+              <div class="row-between">
+                <div>
+                  <div style="font-size:15.5px;font-weight:800">${p.displayName}</div>
+                  <div class="muted mono" style="margin-top:2px">${p.providerType} | ${p.modelId}</div>
+                </div>
+                <div class="row-gap">
+                  ${p.isDefault ? `<span class="pill pill-live">پیش‌فرض فعال</span>` : `<button class="btn btn-outline btn-sm" onclick="setDefaultProvider('${p.id}')">انتخاب پیش‌فرض</button>`}
+                  <span class="pill ${p.hasApiKey ? 'pill-primary' : 'pill-amber'}">${p.hasApiKey ? 'کلید ذخیره شده (' + p.maskedApiKey + ')' : 'بدون کلید API'}</span>
+                </div>
+              </div>
+              <div class="grid-2">
+                <div class="kv"><span>Base URL</span><span class="mono">${p.baseUrl}</span></div>
+                <div class="kv"><span>Endpoint</span><span class="mono">${p.endpointPath}</span></div>
+              </div>
+              ${tRes ? `<div class="pill ${tRes.ok === true ? 'pill-live' : (tRes.ok === false ? 'pill-danger' : 'pill-primary')}" style="padding:8px 12px">${tRes.message}</div>` : ''}
+              <div class="row-gap">
+                <button class="btn btn-primary btn-sm" onclick="testProvider('${p.id}')">تست اتصال زنده</button>
+                <button class="btn btn-outline btn-sm" onclick="openAddModelModal('${p.id}')">ویرایش / کلید</button>
+                <button class="btn btn-danger btn-sm" onclick="deleteProvider('${p.id}')">حذف</button>
+              </div>
+            </div>
+          `;
+        }).join('')}
+
+        <div class="card" style="border-style:dashed;align-items:center;text-align:center;padding:22px">
+          <div class="muted">می‌توانید هر تعداد مدل جدید (OpenAI، Google Gemini، Anthropic Claude یا سرویس‌های OpenAI-Compatible دیگر) اضافه و بین آن‌ها جابه‌جا شوید.</div>
+          <button class="btn btn-outline" onclick="openAddModelModal()">+ افزودن سرویس / مدل جدید</button>
+        </div>
+      `;
+    }
+
+    function renderSettings() {
+      const pr = app.snapshot.prefs;
+      return `
+        <div class="grid-2">
+          <div class="card">
+            <div class="section-title">ظاهر و تم برنامه (تاریک / روشن)</div>
+            <div class="muted">تم برنامه را بین تاریک (Deep Court Slate)، روشن (Broadcast Paper) یا هماهنگ با ویندوز تنظیم کنید.</div>
+            <div class="segmented">
+              <button class="${pr.themeMode === 'DARK' ? 'active' : ''}" onclick="setThemeMode('DARK')">تاریک</button>
+              <button class="${pr.themeMode === 'LIGHT' ? 'active' : ''}" onclick="setThemeMode('LIGHT')">روشن</button>
+              <button class="${pr.themeMode === 'SYSTEM' ? 'active' : ''}" onclick="setThemeMode('SYSTEM')">سیستم</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="section-title">حالت نگهداری اطلاعات (Live / Archive)</div>
+            <div class="muted">در حالت Live تمام داده‌ها فقط در RAM نگهداری می‌شوند؛ در حالت Archive در دیتابیس محلی SQLite (۱۴ روز) ذخیره می‌گردند.</div>
+            <div class="row-gap">
+              <button class="btn ${pr.retentionMode === 'ARCHIVE' ? 'btn-primary' : 'btn-outline'}" onclick="setRetentionMode('ARCHIVE')">آرشیو SQLite (${pr.archiveRetentionDays} روز)</button>
+              <button class="btn ${pr.retentionMode === 'LIVE' ? 'btn-primary' : 'btn-outline'}" onclick="setRetentionMode('LIVE')">حالت زنده (فقط RAM)</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="section-title">امنیت و حریم خصوصی (فقط‌خواندنی)</div>
+          <div class="kv"><span>موتور استخراج ویندوز</span><span class="pill pill-live">Windows UI Automation (Read-Only)</span></div>
+          <div class="kv"><span>ارسال کلیک / تایپ به پنجره هدف</span><span class="pill pill-neutral">کاملاً غیرفعال</span></div>
+          <div class="kv"><span>نگهداری کلیدهای API</span><span class="pill pill-primary">رمزنگاری محلی Windows DPAPI</span></div>
+        </div>
+      `;
+    }
+
+    function render() {
+      const s = app.snapshot;
+      document.getElementById('nav-match-count').textContent = s.stats.matches;
+      const mp = document.getElementById('sidebar-monitor-pill');
+      mp.textContent = s.monitor.isRunning ? 'پایش زنده فعال' : 'پایش متوقف';
+      mp.className = 'pill ' + (s.monitor.isRunning ? 'pill-live' : 'pill-neutral');
+      document.getElementById('sidebar-mode-pill').textContent =
+        s.prefs.retentionMode === 'LIVE' ? 'حالت زنده (فقط RAM)' : `آرشیو SQLite • ${s.prefs.archiveRetentionDays} روز`;
+
+      const titles = {
+        home: 'پایشگر هوشمند مسابقات',
+        matches: 'مسابقات ثبت‌شده',
+        detail: 'جزئیات مسابقه و جداول ضرایب',
+        chat: 'چت‌بات تحلیل مسابقات',
+        models: 'مدل‌های هوش مصنوعی',
+        settings: 'تنظیمات و تم'
+      };
+      document.getElementById('page-title').textContent = titles[app.tab] || 'رادار بازی';
+
+      document.querySelectorAll('.nav-btn').forEach(b => {
+        const navKey = app.tab === 'detail' ? 'matches' : app.tab;
+        b.classList.toggle('active', b.dataset.tab === navKey);
+      });
+
+      const el = document.getElementById('main-content');
+      if (app.tab === 'home') el.innerHTML = renderHome();
+      else if (app.tab === 'matches') el.innerHTML = renderMatches();
+      else if (app.tab === 'detail') el.innerHTML = renderDetail();
+      else if (app.tab === 'chat') el.innerHTML = renderChat();
+      else if (app.tab === 'models') el.innerHTML = renderModels();
+      else if (app.tab === 'settings') el.innerHTML = renderSettings();
+    }
+
+    window.addEventListener('pywebviewready', async () => {
+      await refreshState(false);
+      setInterval(() => {
+        if (app.snapshot.monitor.isRunning && !app.isSendingChat) {
+          refreshState(app.tab === 'detail');
+        }
+      }, 2000);
+    });
+  </script>
+</body>
+</html>
