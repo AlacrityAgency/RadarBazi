@@ -102,6 +102,15 @@ class SequentialMatchTracker @Inject constructor(
         if (!parsed.hasIdentifiableTeams) {
             val currentMatchId = activeMatchId
             val activeState = currentMatchId?.let { matchStates[it] }
+            val hasForeignScoreRegression = activeState != null && (
+                (parsed.homeScore != null && activeState.lastKnownHomeScore != null && parsed.homeScore < activeState.lastKnownHomeScore!! - 3) ||
+                    (parsed.awayScore != null && activeState.lastKnownAwayScore != null && parsed.awayScore < activeState.lastKnownAwayScore!! - 3)
+                )
+            val hasForeignClockRegression = activeState != null &&
+                parsed.isElapsedClock &&
+                parsed.matchMinute != null &&
+                activeState.maxObservedElapsedSeconds != null &&
+                (parsed.matchMinute * 60 + (parsed.matchSecond ?: 0) + 15 < activeState.maxObservedElapsedSeconds!!)
             val sanitizedParsed = if (activeState != null) {
                 sanitizeRegressedScores(sanitizeRegressedClock(parsed, activeState), activeState)
             } else {
@@ -169,6 +178,8 @@ class SequentialMatchTracker @Inject constructor(
                     resolvedQuarter = resolvedQuarter,
                     isFinished = mergedStatus == MatchStatus.FINISHED || isElapsedClockAtFullTime(sanitizedParsed),
                     explicitQuarterScores = sanitizedParsed.explicitQuarterScores,
+                    matchHomeScore = mergedHomeScore,
+                    matchAwayScore = mergedAwayScore,
                     now = now
                 )
                 scoringCount = recordScoringEvents(
@@ -206,7 +217,12 @@ class SequentialMatchTracker @Inject constructor(
                 recordKnownQuarterScores(activeState, sanitizedParsed.explicitQuarterScores)
                 stateController.updateActiveMatch(updatedMatch)
                 resultingMatch = updatedMatch
-            } else if (currentMatchId != null && activeState != null && sanitizedParsed.oddsEntries.isNotEmpty()) {
+            } else if (currentMatchId != null &&
+                activeState != null &&
+                sanitizedParsed.oddsEntries.isNotEmpty() &&
+                !hasForeignScoreRegression &&
+                !hasForeignClockRegression
+            ) {
                 val scoreSnapshot = formatScoreClockContext(
                     clock = sanitizedParsed.sourceReportedClock ?: activeState.match.sourceReportedClock ?: sanitizedParsed.sourceReportedDate,
                     homeScore = sanitizedParsed.homeScore ?: activeState.lastKnownHomeScore,
@@ -330,6 +346,8 @@ class SequentialMatchTracker @Inject constructor(
             resolvedQuarter = resolvedQuarter,
             isFinished = mergedStatus == MatchStatus.FINISHED || isElapsedClockAtFullTime(sanitizedParsed),
             explicitQuarterScores = sanitizedParsed.explicitQuarterScores,
+            matchHomeScore = mergedHomeScore,
+            matchAwayScore = mergedAwayScore,
             now = now
         )
 
@@ -505,6 +523,8 @@ class SequentialMatchTracker @Inject constructor(
         resolvedQuarter: QuarterSegment,
         isFinished: Boolean,
         explicitQuarterScores: Map<QuarterSegment, Pair<Int, Int>>,
+        matchHomeScore: Int? = null,
+        matchAwayScore: Int? = null,
         now: TimeSnapshot
     ) {
         val summaries = matchRepository.getQuarterSummaries(matchId)
@@ -542,10 +562,20 @@ class SequentialMatchTracker @Inject constructor(
             }
         }
 
+        // Reject foreign-match quarter breakdowns (e.g., an embedded Q3 Live List card "(34-33, 31-25, 14-21)"
+        // appearing below our finishing Q4 match "107-96" whose closed Q1..Q3 were 38-23, 22-26, 27-15).
+        val trustedQuarterScores = filterConsistentExplicitQuarterScores(
+            incoming = explicitQuarterScores,
+            existingSummaries = summaries,
+            resolvedRank = resolvedRank,
+            matchHomeScore = matchHomeScore,
+            matchAwayScore = matchAwayScore
+        )
+
         // Upsert explicit per-quarter scores ONLY if visibly reported on screen.
         // Past/closed quarters (rank < resolvedRank) stay strictly closed and never keep advancing
         // lastObservedWallMs into later quarters unless their official score actually changed.
-        for ((q, scorePair) in explicitQuarterScores) {
+        for ((q, scorePair) in trustedQuarterScores) {
             if (!q.isConcreteQuarter()) continue
             val qRank = concreteQuarterRank(q)
             val isPastQuarter = resolvedRank > 0 && qRank in 1 until resolvedRank
@@ -605,7 +635,7 @@ class SequentialMatchTracker @Inject constructor(
             summaries[q] = summary
         }
 
-        if (resolvedQuarter.isConcreteQuarter() && !explicitQuarterScores.containsKey(resolvedQuarter)) {
+        if (resolvedQuarter.isConcreteQuarter() && !trustedQuarterScores.containsKey(resolvedQuarter)) {
             val existing = summaries[resolvedQuarter]
             val summary = if (existing != null) {
                 existing.copy(
@@ -937,6 +967,78 @@ class SequentialMatchTracker @Inject constructor(
     ): String {
         val normText = PersianTextNormalizer.normalizePersianChars(rawText).trim().lowercase()
         return "${quarter.name}|${teamSide.name}|${pointsScored ?: "null"}|${minute ?: "null"}:${second ?: "null"}|$normText"
+    }
+
+    private fun filterConsistentExplicitQuarterScores(
+        incoming: Map<QuarterSegment, Pair<Int, Int>>,
+        existingSummaries: Map<QuarterSegment, MatchQuarterSummary>,
+        resolvedRank: Int,
+        matchHomeScore: Int?,
+        matchAwayScore: Int?
+    ): Map<QuarterSegment, Pair<Int, Int>> {
+        if (incoming.isEmpty()) return emptyMap()
+
+        val concreteIncoming = incoming.filterKeys { it.isConcreteQuarter() }
+        if (concreteIncoming.isEmpty()) return emptyMap()
+
+        // Guard 1: Check whether incoming is a contiguous Q1..Qk breakdown from 1xBet "(q1, q2, ...)"
+        val ordered = listOf(QuarterSegment.Q1, QuarterSegment.Q2, QuarterSegment.Q3, QuarterSegment.Q4)
+        var contiguousCount = 0
+        var sumH = 0
+        var sumA = 0
+        for (q in ordered) {
+            val pair = concreteIncoming[q] ?: break
+            contiguousCount++
+            sumH += pair.first
+            sumA += pair.second
+        }
+        val isContiguousFromQ1 = contiguousCount == concreteIncoming.size && contiguousCount > 0
+
+        // Once a match has reached Q4 (or Q3), a contiguous multi-quarter breakdown from THIS match
+        // never shrinks backwards (e.g., 3 pairs "(34-33, 31-25, 14-21)" arriving while match is in Q4).
+        // (Allow single-quarter explicit box scores like "کوارتر ۱: 22-18" when contiguousCount == 1 and Q1 had no score yet.)
+        if (isContiguousFromQ1 && contiguousCount >= 2 && resolvedRank > contiguousCount) {
+            val alreadyHasCurrentQuarterScore = ordered.getOrNull(resolvedRank - 1)
+                ?.let { existingSummaries[it] }
+                ?.let { it.homeQuarterScore != null && it.awayQuarterScore != null } == true
+            if (alreadyHasCurrentQuarterScore) {
+                return emptyMap()
+            }
+        }
+
+        // Guard 2: Closed past quarters (rank < resolvedRank) with recorded scores cannot suddenly shift
+        // by > 3 points — a larger jump proves the breakdown belongs to another live match card.
+        for ((q, scorePair) in concreteIncoming) {
+            val qRank = concreteQuarterRank(q)
+            val existing = existingSummaries[q] ?: continue
+            if (resolvedRank > 0 &&
+                qRank in 1 until resolvedRank &&
+                existing.endedWallMs != null &&
+                existing.homeQuarterScore != null &&
+                existing.awayQuarterScore != null
+            ) {
+                val homeDiff = abs(scorePair.first - existing.homeQuarterScore!!)
+                val awayDiff = abs(scorePair.second - existing.awayQuarterScore!!)
+                if (homeDiff > 3 || awayDiff > 3) {
+                    return emptyMap()
+                }
+            }
+        }
+
+        // Guard 3: Total-score consistency check for contiguous breakdowns matching the current quarter rank
+        if (isContiguousFromQ1 && matchHomeScore != null && matchAwayScore != null && contiguousCount == resolvedRank) {
+            val invalidSum = if (contiguousCount < 4) {
+                abs(sumH - matchHomeScore) > 4 || abs(sumA - matchAwayScore) > 4
+            } else {
+                // In Q4, Overtime can add points above Q1..Q4 sum, so sum must never exceed total score + 4
+                sumH > matchHomeScore + 4 || sumA > matchAwayScore + 4
+            }
+            if (invalidSum) {
+                return emptyMap()
+            }
+        }
+
+        return concreteIncoming
     }
 
     private fun sanitizeRegressedScores(

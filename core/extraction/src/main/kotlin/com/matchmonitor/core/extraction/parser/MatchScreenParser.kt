@@ -128,13 +128,14 @@ class MatchScreenParser @Inject constructor() {
         snapshot: ScreenSnapshot,
         rules: ParserRuleConfig = ParserRuleConfig.default()
     ): ParsedScreenResult {
-        val lines = snapshot.readableLines().map { PersianTextNormalizer.stripBidiControlChars(it) }
-        val rawText = lines.joinToString("\n")
+        val allLines = snapshot.readableLines().map { PersianTextNormalizer.stripBidiControlChars(it) }
+        val rawText = allLines.joinToString("\n")
         val labeledPairs = labelValueExtractor.extractLabeledPairs(snapshot.rootNode, snapshot.isRtlHint)
-        val extractedNumbers = labelValueExtractor.extractAllNumbers(lines)
+        val extractedNumbers = labelValueExtractor.extractAllNumbers(allLines)
 
-        // Skip transient bet-slip / login bottom sheets so they never corrupt live match state or emit bogus odds
-        if (isBetSlipOrAuthPopup(lines)) {
+        // Skip transient bet-slip / login bottom sheets and multi-match Live List screens
+        // so another match's "(q1, q2, q3)" breakdown or W1/W2 odds never bleed into the open match.
+        if (isBetSlipOrAuthPopup(allLines) || isMultiMatchListScreen(allLines)) {
             return ParsedScreenResult(
                 packageName = snapshot.packageName,
                 homeTeamName = null,
@@ -159,6 +160,10 @@ class MatchScreenParser @Inject constructor() {
                 rawText = rawText
             )
         }
+
+        // Truncate lines if 1xBet renders an embedded "Similar / Live Events" recommendation block
+        // (or a second sport/league match card) below the primary match's closed markets.
+        val lines = truncateAtEmbeddedSecondaryMatch(allLines)
 
         val scoreRegex = runCatching { Regex(rules.scoreSeparatorRegex) }
             .getOrElse { Regex("""(\d{1,3})\s*[-:–]\s*(\d{1,3})""") }
@@ -261,10 +266,17 @@ class MatchScreenParser @Inject constructor() {
                 labelNorm == "quarter" || labelNorm.contains("کوارتر") || labelNorm.contains("ربع") ||
                     labelNorm.contains("quarter") || labelNorm.contains("period") -> {
                     val q = detectQuarter(valueTrimmed, rules)
-                    // Check if this label itself specifies a concrete quarter score (e.g. "کوارتر ۱: 22-18" or "Q1 Score: 22-18")
+                    // Only treat a LabeledPair as an explicit per-quarter score when it is an inline colon pair
+                    // (e.g. "کوارتر ۱: 22-18" or "Q1 Score: 22-18") and not a spatial pairing with a clock (21:29).
                     val labelQuarter = detectQuarter(pair.label, rules)
                     val qScoreMatch = scoreRegex.find(valueNorm)
-                    if (labelQuarter.isConcreteQuarter() && qScoreMatch != null) {
+                    val explicitScoreLabel = labelNorm.contains("امتیاز") || labelNorm.contains("score") || labelNorm.contains("نتیجه")
+                    val looksLikeClockValue = valueNorm.contains(':') && !explicitScoreLabel
+                    if (pair.relationType == LabelValueExtractor.RELATION_INLINE_COLON &&
+                        labelQuarter.isConcreteQuarter() &&
+                        qScoreMatch != null &&
+                        !looksLikeClockValue
+                    ) {
                         val hq = qScoreMatch.groupValues[1].toIntOrNull()
                         val aq = qScoreMatch.groupValues[2].toIntOrNull()
                         if (hq != null && aq != null) {
@@ -351,19 +363,38 @@ class MatchScreenParser @Inject constructor() {
             }
         }
 
+        var parsedParenQuarterBreakdown = false
         for ((idx, line) in lines.withIndex()) {
             val normLine = PersianTextNormalizer.normalizeForNumericParsing(line)
 
-            // Parse 1xBet parenthesized quarter breakdown: "Including Overtime, 3rd quarter, (28-18, 24-18, 16-15)"
-            quarterBreakdownParenRegex.find(normLine)?.let { pm ->
-                val quarterPairs = pm.groupValues[1].split(',')
-                val orderedQuarters = listOf(QuarterSegment.Q1, QuarterSegment.Q2, QuarterSegment.Q3, QuarterSegment.Q4)
-                quarterPairs.take(4).forEachIndexed { qIdx, token ->
-                    scoreRegex.find(token.trim())?.let { sm ->
-                        val hq = sm.groupValues[1].toIntOrNull()
-                        val aq = sm.groupValues[2].toIntOrNull()
-                        if (hq != null && aq != null) {
-                            explicitQuarterScores.putIfAbsent(orderedQuarters[qIdx], hq to aq)
+            // Parse ONLY the primary match's parenthesized quarter breakdown:
+            // "Including Overtime, 3rd quarter, (28-18, 24-18, 16-15)"
+            // Require either >= 2 comma-separated pairs OR scoreboard context keywords so market options
+            // like "Winning Margin (1-5)" or secondary embedded cards never corrupt explicitQuarterScores.
+            if (!parsedParenQuarterBreakdown && !isXbetSelectionToken(line.trim()) && detectMarketSectionHeader(line.trim()) == null) {
+                quarterBreakdownParenRegex.find(normLine)?.let { pm ->
+                    val quarterPairs = pm.groupValues[1].split(',')
+                    val lowerNorm = normLine.lowercase()
+                    val hasScoreboardContext = lowerNorm.contains("quarter") ||
+                        lowerNorm.contains("کوارتر") ||
+                        lowerNorm.contains("ربع") ||
+                        lowerNorm.contains("overtime") ||
+                        lowerNorm.contains("وقت اضافه") ||
+                        lowerNorm.contains("time elapsed") ||
+                        lowerNorm.contains("زمان سپری")
+                    if (quarterPairs.size >= 2 || hasScoreboardContext) {
+                        val orderedQuarters = listOf(QuarterSegment.Q1, QuarterSegment.Q2, QuarterSegment.Q3, QuarterSegment.Q4)
+                        quarterPairs.take(4).forEachIndexed { qIdx, token ->
+                            scoreRegex.find(token.trim())?.let { sm ->
+                                val hq = sm.groupValues[1].toIntOrNull()
+                                val aq = sm.groupValues[2].toIntOrNull()
+                                if (hq != null && aq != null) {
+                                    explicitQuarterScores[orderedQuarters[qIdx]] = hq to aq
+                                }
+                            }
+                        }
+                        if (explicitQuarterScores.isNotEmpty()) {
+                            parsedParenQuarterBreakdown = true
                         }
                     }
                 }
@@ -928,6 +959,54 @@ class MatchScreenParser @Inject constructor() {
             }
             else -> currentSectionMarket
         }
+    }
+
+    private fun isMultiMatchListScreen(lines: List<String>): Boolean {
+        val hasSingleMatchChip = lines.any { line ->
+            val norm = PersianTextNormalizer.normalizePersianChars(line).lowercase().trim()
+            norm == "all markets" || norm == "همه بازارها"
+        }
+        if (hasSingleMatchChip) return false
+        var breakdownCount = 0
+        for (line in lines) {
+            val normLine = PersianTextNormalizer.normalizeForNumericParsing(line)
+            val m = quarterBreakdownParenRegex.find(normLine) ?: continue
+            val pairs = m.groupValues[1].split(',')
+            val lower = normLine.lowercase()
+            if (pairs.size >= 2 || lower.contains("quarter") || lower.contains("کوارتر") || lower.contains("overtime")) {
+                breakdownCount++
+                if (breakdownCount >= 2) return true
+            }
+        }
+        return false
+    }
+
+    private fun truncateAtEmbeddedSecondaryMatch(lines: List<String>): List<String> {
+        var seenPrimaryLeagueHeader = false
+        for ((idx, line) in lines.withIndex()) {
+            val norm = PersianTextNormalizer.normalizePersianChars(line).lowercase().trim()
+            if (idx >= 5 && (
+                    norm == "similar events" || norm == "live events" || norm == "popular live" ||
+                        norm == "recommended" || norm == "other events" ||
+                        norm == "رویدادهای مشابه" || norm == "رویدادهای زنده" || norm == "پیشنهادها"
+                    )
+            ) {
+                return lines.subList(0, idx)
+            }
+            val isSportLeagueHeader = norm.startsWith("basketball.") ||
+                norm.startsWith("football.") ||
+                norm.startsWith("volleyball.") ||
+                norm.startsWith("tennis.") ||
+                norm.startsWith("بسکتبال.") ||
+                norm.startsWith("فوتبال.")
+            if (isSportLeagueHeader) {
+                if (seenPrimaryLeagueHeader && idx >= 6) {
+                    return lines.subList(0, idx)
+                }
+                seenPrimaryLeagueHeader = true
+            }
+        }
+        return lines
     }
 
     private fun isBetSlipOrAuthPopup(lines: List<String>): Boolean =

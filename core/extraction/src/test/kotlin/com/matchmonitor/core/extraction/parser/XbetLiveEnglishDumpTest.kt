@@ -580,6 +580,124 @@ class XbetLiveEnglishDumpTest {
         assertEquals(4, q2Events.sumOf { it.pointsScored ?: 0 })
     }
 
+    @Test
+    fun embeddedForeignMatchCardOrLiveListNeverOverwritesClosedQ1ToQ3OrLeaksForeignOdds() = runBlocking {
+        val repo = InMemoryRepo()
+        val tracker = SequentialMatchTracker(
+            parser = parser,
+            matchRepository = repo,
+            clockProvider = object : ClockProvider {
+                override fun now() = TimeSnapshot(1_766_150_000_000L, "2026-12-21T20:55:00.000Z", 1L)
+            },
+            stateController = NoopStateController()
+        )
+
+        // Real Atlanta Hawks vs Dallas Mavericks in Q4 at 46:14 (107:96, Q1=38-23, Q2=22-26, Q3=27-15, Q4=20-32)
+        val atlantaQ4 = makeSnapshot(
+            listOf(
+                UiNodeSnapshot(text = "Basketball. NBA 2K26. Cyber League. №30"),
+                UiNodeSnapshot(text = "Including Overtime"),
+                UiNodeSnapshot(text = "Atlanta Hawks (cyber)"),
+                UiNodeSnapshot(text = "\u2066107 : 96\u2069"),
+                UiNodeSnapshot(text = "time elapsed: "),
+                UiNodeSnapshot(text = "46"),
+                UiNodeSnapshot(text = ":"),
+                UiNodeSnapshot(text = "14"),
+                UiNodeSnapshot(text = "Dallas Mavericks (cyber)"),
+                UiNodeSnapshot(text = "Including Overtime, 4th quarter, (\u206638-23, 22-26, 27-15, 20-32\u2069)"),
+                UiNodeSnapshot(text = "All markets")
+            ),
+            wallMs = 1_766_150_010_000L
+        )
+        val matchId = tracker.processSnapshot(atlantaQ4).matchRecord!!.matchId
+
+        // Frame 2: All Atlanta markets close; 1xBet renders an embedded "Similar events" / second league match
+        // in Q3 (34-33, 31-25, 14-21) with foreign Team Wins W1=2.25 / W2=1.584 below the header!
+        val embeddedForeignCard = makeSnapshot(
+            listOf(
+                UiNodeSnapshot(text = "Basketball. NBA 2K26. Cyber League. №30"),
+                UiNodeSnapshot(text = "Atlanta Hawks (cyber)"),
+                UiNodeSnapshot(text = "\u2066107 : 96\u2069"),
+                UiNodeSnapshot(text = "Dallas Mavericks (cyber)"),
+                UiNodeSnapshot(text = "All markets"),
+                UiNodeSnapshot(text = "Similar events"),
+                UiNodeSnapshot(text = "Basketball. NBA 2K26. Cyber League. №31"),
+                UiNodeSnapshot(text = "Including Overtime, 3rd quarter, (\u206634-33, 31-25, 14-21\u2069)"),
+                UiNodeSnapshot(text = "Team Wins"),
+                UiNodeSnapshot(text = "W1"),
+                UiNodeSnapshot(text = "2.25"),
+                UiNodeSnapshot(text = "W2"),
+                UiNodeSnapshot(text = "1.584")
+            ),
+            wallMs = 1_766_150_020_000L
+        )
+        tracker.processSnapshot(embeddedForeignCard)
+
+        // Frame 3: Even WITHOUT a "Similar events" label (raw foreign Q3 breakdown + regressed score/odds),
+        // closed Q1..Q3 MUST stay untouched (38-23, 22-26, 27-15) and Q4 must stay 20-32!
+        val unlabeledForeignBreakdown = makeSnapshot(
+            listOf(
+                UiNodeSnapshot(text = "Basketball. NBA 2K26. Cyber League. №30"),
+                UiNodeSnapshot(text = "Atlanta Hawks (cyber)"),
+                UiNodeSnapshot(text = "\u2066107 : 96\u2069"),
+                UiNodeSnapshot(text = "Dallas Mavericks (cyber)"),
+                UiNodeSnapshot(text = "Including Overtime, 3rd quarter, (\u206634-33, 31-25, 14-21\u2069)")
+            ),
+            wallMs = 1_766_150_030_000L
+        )
+        tracker.processSnapshot(unlabeledForeignBreakdown)
+
+        // Frame 4: Collapsed/unidentified screen of another live match (score 79:79 << 107:96) with Team Wins W1=2.325
+        val foreignCollapsedOtherMatch = makeSnapshot(
+            listOf(
+                UiNodeSnapshot(text = "\u206679 : 79\u2069"),
+                UiNodeSnapshot(text = "time elapsed: 33:10"),
+                UiNodeSnapshot(text = "Team Wins"),
+                UiNodeSnapshot(text = "W1"),
+                UiNodeSnapshot(text = "2.325"),
+                UiNodeSnapshot(text = "W2"),
+                UiNodeSnapshot(text = "1.525")
+            ),
+            wallMs = 1_766_150_040_000L
+        )
+        tracker.processSnapshot(foreignCollapsedOtherMatch)
+
+        // Frame 5: Multi-match Live Basketball list screen showing 2 matches at once
+        val multiMatchLiveList = makeSnapshot(
+            listOf(
+                UiNodeSnapshot(text = "Atlanta Hawks (cyber)"),
+                UiNodeSnapshot(text = "107 : 96"),
+                UiNodeSnapshot(text = "Dallas Mavericks (cyber)"),
+                UiNodeSnapshot(text = "4th quarter, (38-23, 22-26, 27-15, 20-32)"),
+                UiNodeSnapshot(text = "Los Angeles Lakers (cyber)"),
+                UiNodeSnapshot(text = "79 : 79"),
+                UiNodeSnapshot(text = "Boston Celtics (cyber)"),
+                UiNodeSnapshot(text = "3rd quarter, (34-33, 31-25, 14-21)"),
+                UiNodeSnapshot(text = "Team Wins"),
+                UiNodeSnapshot(text = "W1"),
+                UiNodeSnapshot(text = "2.125")
+            ),
+            wallMs = 1_766_150_050_000L
+        )
+        tracker.processSnapshot(multiMatchLiveList)
+
+        // ASSERTIONS:
+        // 1. Q1..Q4 table scores remained 100% locked at Atlanta's exact scores!
+        val quarters = repo.getQuarterSummaries(matchId).associateBy { it.quarter }
+        assertEquals(38, quarters[QuarterSegment.Q1]?.homeQuarterScore)
+        assertEquals(23, quarters[QuarterSegment.Q1]?.awayQuarterScore)
+        assertEquals(22, quarters[QuarterSegment.Q2]?.homeQuarterScore)
+        assertEquals(26, quarters[QuarterSegment.Q2]?.awayQuarterScore)
+        assertEquals(27, quarters[QuarterSegment.Q3]?.homeQuarterScore)
+        assertEquals(15, quarters[QuarterSegment.Q3]?.awayQuarterScore)
+        assertEquals(20, quarters[QuarterSegment.Q4]?.homeQuarterScore)
+        assertEquals(32, quarters[QuarterSegment.Q4]?.awayQuarterScore)
+
+        // 2. ZERO foreign Team Wins odds (2.25 / 2.325 / 2.125) bled into Atlanta Hawks vs Dallas Mavericks!
+        val odds = repo.getOddsHistory(matchId)
+        assertTrue("Foreign odds must not bleed into Atlanta match", odds.isEmpty())
+    }
+
     private class NoopStateController : MonitoringStateController {
         override fun observeStatus(): Flow<MonitoringStatusSnapshot> = flowOf(MonitoringStatusSnapshot())
         override fun updateServiceRunning(running: Boolean) {}
