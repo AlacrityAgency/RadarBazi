@@ -23,7 +23,7 @@ internal object AnalyticsDigestFormatter {
         val scoreHome = m.homeScore?.toString() ?: UNKNOWN
         val scoreAway = m.awayScore?.toString() ?: UNKNOWN
         sb.appendLine(
-            "- نتیجه ثبت‌شده: $scoreHome - $scoreAway | تاریخ گزارش‌شده: ${m.sourceReportedDate ?: UNKNOWN} | ساعت بازی گزارش‌شده: ${m.sourceReportedClock ?: UNKNOWN}"
+            "- نتیجه ثبت‌شده: میزبان=$scoreHome، میهمان=$scoreAway | تاریخ گزارش‌شده: ${m.sourceReportedDate ?: UNKNOWN} | ساعت بازی گزارش‌شده: ${m.sourceReportedClock ?: UNKNOWN}"
         )
         sb.appendLine(
             "- زمان مشاهده: شروع ${m.startedWallIso} تا آخرین مشاهده ${m.lastObservedWallIso}"
@@ -38,7 +38,7 @@ internal object AnalyticsDigestFormatter {
         sb.appendLine(
             report.quarterTrends.joinToString(" | ") { qt ->
                 val explicit = if (qt.explicitHomeQuarterScore != null || qt.explicitAwayQuarterScore != null) {
-                    " [ثبت‌شده: ${qt.explicitHomeQuarterScore ?: UNKNOWN}-${qt.explicitAwayQuarterScore ?: UNKNOWN}]"
+                    " [جدول: میزبان=${qt.explicitHomeQuarterScore ?: UNKNOWN}، میهمان=${qt.explicitAwayQuarterScore ?: UNKNOWN}]"
                 } else ""
                 "${qt.quarter.toPersianLabel()}: رویداد=${qt.eventCount} (میزبان=${qt.homeEventPoints}, میهمان=${qt.awayEventPoints}, نامشخص=${qt.unknownPointsEventCount})$explicit"
             }

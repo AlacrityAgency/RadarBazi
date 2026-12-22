@@ -106,7 +106,8 @@ class MatchScreenParser @Inject constructor() {
         "بازگشت", "آمار", "پخش زنده", "ویدیو", "تنظیمات", "جستجو",
         "همه بازارها", "بازیکنان", "محبوب ها", "محبوب‌ها", "بازارهای آسیایی",
         "نتیجه + مجموع", "تیم برنده", "نتیجه در زمان اصلی", "دابل شانس",
-        "شا مل وقت اضافه", "شامل وقت اضافه", "مشهور", "برگه شرط", "تاریخچه", "منو"
+        "شا مل وقت اضافه", "شامل وقت اضافه", "مشهور", "برگه شرط", "تاریخچه", "منو",
+        "1 نیمه", "2 نیمه", "نیمه 1", "نیمه 2", "نیمه اول", "نیمه دوم", "به پایان رسید"
     )
     private val webChromeNavTokens = setOf(
         "1xbet", "log in", "login", "sign in", "registration", "register", "deposit",
@@ -128,14 +129,28 @@ class MatchScreenParser @Inject constructor() {
         snapshot: ScreenSnapshot,
         rules: ParserRuleConfig = ParserRuleConfig.default()
     ): ParsedScreenResult {
-        val allLines = snapshot.readableLines().map { PersianTextNormalizer.stripBidiControlChars(it) }
-        val rawText = allLines.joinToString("\n")
-        val labeledPairs = labelValueExtractor.extractLabeledPairs(snapshot.rootNode, snapshot.isRtlHint)
-        val extractedNumbers = labelValueExtractor.extractAllNumbers(allLines)
+        val rawAllLines = snapshot.readableLines().map { PersianTextNormalizer.stripBidiControlChars(it) }
+        val isStandaloneRecommendationsListPage = rawAllLines.take(3).any { line ->
+            val norm = PersianTextNormalizer.normalizePersianChars(line).lowercase().trim()
+            norm == "similar events" || norm == "live events" || norm == "popular live" ||
+                norm == "recommended" || norm == "other events" ||
+                norm == "رویدادهای مشابه" || norm == "رویدادهای زنده" || norm == "پیشنهادها"
+        }
+        val hasClosedMarketsBanner = rawAllLines.withIndex().any { (idx, line) ->
+            idx >= 5 && isClosedMarketsRecommendationBanner(
+                PersianTextNormalizer.normalizePersianChars(line).lowercase().trim()
+            )
+        }
 
-        // Skip transient bet-slip / login bottom sheets and multi-match Live List screens
-        // so another match's "(q1, q2, q3)" breakdown or W1/W2 odds never bleed into the open match.
-        if (isBetSlipOrAuthPopup(allLines) || isMultiMatchListScreen(allLines)) {
+        // Skip transient bet-slip / login bottom sheets, standalone "Similar events" / "رویدادهای مشابه"
+        // pages that 1xBet opens after a match finishes, and true multi-match Live List screens BEFORE
+        // pruning secondary cards (otherwise pruning Card #2 of a Live List would leave only Card #1).
+        // A single-match screen whose late-Q4 markets closed is ALWAYS distinguished by its standalone
+        // "time elapsed:" / "زمان سپری شده:" header OR its closed-markets banner below the header (idx >= 5).
+        if (isStandaloneRecommendationsListPage ||
+            isBetSlipOrAuthPopup(rawAllLines) ||
+            (!hasClosedMarketsBanner && isMultiMatchListScreen(rawAllLines))
+        ) {
             return ParsedScreenResult(
                 packageName = snapshot.packageName,
                 homeTeamName = null,
@@ -155,15 +170,24 @@ class MatchScreenParser @Inject constructor() {
                 explicitScoringLines = emptyList(),
                 oddsEntries = emptyList(),
                 visibleMarketHeaders = emptySet(),
-                labeledPairs = labeledPairs,
-                extractedNumbers = extractedNumbers,
-                rawText = rawText
+                labeledPairs = emptyList(),
+                extractedNumbers = labelValueExtractor.extractAllNumbers(rawAllLines),
+                rawText = rawAllLines.joinToString("\n")
             )
         }
 
-        // Truncate lines if 1xBet renders an embedded "Similar / Live Events" recommendation block
-        // (or a second sport/league match card) below the primary match's closed markets.
-        val lines = truncateAtEmbeddedSecondaryMatch(allLines)
+        // Prune embedded "No bets available / Similar Events / Live Events" recommendation cards from BOTH
+        // the UiNode tree (used by LabelValueExtractor) AND readable lines BEFORE Pass 1 extraction.
+        // Otherwise, in late Q4 (~46:15–48:00) when 1xBet closes markets and renders live recommended cards
+        // below the open match header, a foreign card's inline "time elapsed: 19:22" hijacks Pass 1 before
+        // Pass 2 can read the primary match's 3-node "46 : 29" clock.
+        val effectiveRoot = pruneEmbeddedSecondaryMatchTree(snapshot.rootNode)
+        val lines = truncateAtEmbeddedSecondaryMatch(
+            effectiveRoot.collectReadableLines().map { PersianTextNormalizer.stripBidiControlChars(it) }
+        )
+        val rawText = lines.joinToString("\n")
+        val labeledPairs = labelValueExtractor.extractLabeledPairs(effectiveRoot, snapshot.isRtlHint)
+        val extractedNumbers = labelValueExtractor.extractAllNumbers(lines)
 
         val scoreRegex = runCatching { Regex(rules.scoreSeparatorRegex) }
             .getOrElse { Regex("""(\d{1,3})\s*[-:–]\s*(\d{1,3})""") }
@@ -473,9 +497,9 @@ class MatchScreenParser @Inject constructor() {
                 }
             }
 
-            if (status == MatchStatus.UNKNOWN) {
-                val detected = detectStatus(line, rules)
-                if (detected != MatchStatus.UNKNOWN) status = detected
+            val detectedStatus = detectStatus(line, rules)
+            if (detectedStatus == MatchStatus.FINISHED || (status == MatchStatus.UNKNOWN && detectedStatus != MatchStatus.UNKNOWN)) {
+                status = detectedStatus
             }
 
             if (sourceClock == null && idx !in clockLineIndices && !isPlayByPlayEventLine(line, rules)) {
@@ -609,7 +633,7 @@ class MatchScreenParser @Inject constructor() {
         }
 
         // Detect active market/quarter tab from selected UI node (e.g. 1xBet "3rd quarter" / "4th quarter" sub-tab)
-        val activeMarketQuarter = detectSelectedMarketQuarterTab(snapshot, rules)
+        val activeMarketQuarter = detectSelectedMarketQuarterTab(snapshot.copy(rootNode = effectiveRoot), rules)
 
         // Authoritative 12-minute basketball/cyber-league elapsed clock quarter rule:
         // 00:00..12:00 -> Q1, 12:01..24:00 -> Q2, 24:01..36:00 -> Q3, 36:01..48:00+ -> Q4.
@@ -962,11 +986,13 @@ class MatchScreenParser @Inject constructor() {
     }
 
     private fun isMultiMatchListScreen(lines: List<String>): Boolean {
-        val hasSingleMatchChip = lines.any { line ->
+        val hasSingleMatchIndicator = lines.any { line ->
             val norm = PersianTextNormalizer.normalizePersianChars(line).lowercase().trim()
-            norm == "all markets" || norm == "همه بازارها"
+            norm == "all markets" || norm == "همه بازارها" ||
+                norm == "time elapsed:" || norm == "time elapsed" ||
+                norm == "زمان سپری شده:" || norm == "زمان سپری شده"
         }
-        if (hasSingleMatchChip) return false
+        if (hasSingleMatchIndicator) return false
         var breakdownCount = 0
         for (line in lines) {
             val normLine = PersianTextNormalizer.normalizeForNumericParsing(line)
@@ -981,25 +1007,103 @@ class MatchScreenParser @Inject constructor() {
         return false
     }
 
+    private fun isClosedMarketsRecommendationBanner(normLower: String): Boolean =
+        normLower == "similar events" || normLower == "live events" || normLower == "popular live" ||
+            normLower == "recommended" || normLower == "other events" ||
+            normLower == "رویدادهای مشابه" || normLower == "رویدادهای زنده" || normLower == "پیشنهادها" ||
+            normLower.contains("شرط های در دسترسی ندارید") ||
+            normLower.contains("شرط‌های در دسترسی ندارید") ||
+            normLower.contains("شرط در دسترسی ندارید") ||
+            normLower.contains("رویدادهای دیگری را انتخاب") ||
+            normLower.contains("مورد علاقه شما باشند") ||
+            normLower.contains("no bets available") ||
+            normLower.contains("no available bets") ||
+            normLower.contains("no betting options") ||
+            normLower.contains("no markets available") ||
+            normLower.contains("selected other events") ||
+            normLower.contains("might interest you") ||
+            normLower.contains("may interest you") ||
+            normLower.contains("might be interested in") ||
+            normLower.contains("other events for you")
+
+    private fun isSportOrLeagueHeaderLine(normLower: String): Boolean =
+        normLower.startsWith("basketball.") ||
+            normLower.startsWith("football.") ||
+            normLower.startsWith("volleyball.") ||
+            normLower.startsWith("tennis.") ||
+            normLower.startsWith("بسکتبال.") ||
+            normLower.startsWith("فوتبال.") ||
+            normLower.startsWith("nba 2k")
+
+    private fun pruneEmbeddedSecondaryMatchTree(root: com.matchmonitor.core.extraction.model.UiNodeSnapshot): com.matchmonitor.core.extraction.model.UiNodeSnapshot {
+        var seenTextCount = 0
+        var seenPrimaryLeagueHeader = false
+        var boundaryNodeIndex = -1
+        var boundaryTopY: Int? = null
+
+        fun scan(node: com.matchmonitor.core.extraction.model.UiNodeSnapshot) {
+            if (boundaryNodeIndex >= 0 || node.isPassword) return
+            val text = node.primaryDisplayText()
+            if (text != null) {
+                val idx = seenTextCount++
+                val norm = PersianTextNormalizer.normalizePersianChars(text).lowercase().trim()
+                if (idx >= 5 && isClosedMarketsRecommendationBanner(norm)) {
+                    boundaryNodeIndex = idx
+                    boundaryTopY = node.bounds?.top?.takeIf { it > 0 }
+                    return
+                }
+                if (isSportOrLeagueHeaderLine(norm)) {
+                    if (seenPrimaryLeagueHeader && idx >= 6) {
+                        boundaryNodeIndex = idx
+                        boundaryTopY = node.bounds?.top?.takeIf { it > 0 }
+                        return
+                    }
+                    seenPrimaryLeagueHeader = true
+                }
+            }
+            for (child in node.children) {
+                scan(child)
+                if (boundaryNodeIndex >= 0) return
+            }
+        }
+
+        scan(root)
+        if (boundaryNodeIndex < 0) return root
+
+        var copyTextCount = 0
+        fun prune(node: com.matchmonitor.core.extraction.model.UiNodeSnapshot): com.matchmonitor.core.extraction.model.UiNodeSnapshot? {
+            if (node.isPassword) return null
+            val text = node.primaryDisplayText()
+            if (text != null) {
+                val idx = copyTextCount++
+                if (idx >= boundaryNodeIndex) return null
+                val top = node.bounds?.top
+                if (boundaryTopY != null && top != null && top >= boundaryTopY!!) return null
+            }
+            val prunedChildren = mutableListOf<com.matchmonitor.core.extraction.model.UiNodeSnapshot>()
+            for (child in node.children) {
+                if (copyTextCount >= boundaryNodeIndex) break
+                val kept = prune(child)
+                if (kept != null) prunedChildren.add(kept)
+            }
+            return if (text != null || prunedChildren.isNotEmpty()) {
+                node.copy(children = prunedChildren)
+            } else {
+                null
+            }
+        }
+
+        return prune(root) ?: root.copy(children = emptyList())
+    }
+
     private fun truncateAtEmbeddedSecondaryMatch(lines: List<String>): List<String> {
         var seenPrimaryLeagueHeader = false
         for ((idx, line) in lines.withIndex()) {
             val norm = PersianTextNormalizer.normalizePersianChars(line).lowercase().trim()
-            if (idx >= 5 && (
-                    norm == "similar events" || norm == "live events" || norm == "popular live" ||
-                        norm == "recommended" || norm == "other events" ||
-                        norm == "رویدادهای مشابه" || norm == "رویدادهای زنده" || norm == "پیشنهادها"
-                    )
-            ) {
+            if (idx >= 5 && isClosedMarketsRecommendationBanner(norm)) {
                 return lines.subList(0, idx)
             }
-            val isSportLeagueHeader = norm.startsWith("basketball.") ||
-                norm.startsWith("football.") ||
-                norm.startsWith("volleyball.") ||
-                norm.startsWith("tennis.") ||
-                norm.startsWith("بسکتبال.") ||
-                norm.startsWith("فوتبال.")
-            if (isSportLeagueHeader) {
+            if (isSportOrLeagueHeaderLine(norm)) {
                 if (seenPrimaryLeagueHeader && idx >= 6) {
                     return lines.subList(0, idx)
                 }
@@ -1094,7 +1198,8 @@ class MatchScreenParser @Inject constructor() {
         normLower == "regular time" || normLower == "full time" || normLower == "including overtime" ||
             normLower == "overtime" || normLower == "1st half" || normLower == "2nd half" ||
             normLower == "کلی" || normLower == "شامل وقت اضافه" || normLower == "شا مل وقت اضافه" ||
-            normLower == "وقت اضافه" || normLower == "نیمه اول" || normLower == "نیمه دوم"
+            normLower == "وقت اضافه" || normLower == "نیمه اول" || normLower == "نیمه دوم" ||
+            normLower == "1 نیمه" || normLower == "2 نیمه" || normLower == "نیمه 1" || normLower == "نیمه 2"
 
     private fun detectStandaloneQuarterSectionHeader(text: String, rules: ParserRuleConfig): QuarterSegment? {
         val norm = PersianTextNormalizer.normalizePersianChars(text).lowercase().trim()

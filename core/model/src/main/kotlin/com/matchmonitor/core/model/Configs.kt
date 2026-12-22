@@ -31,7 +31,8 @@ data class ParserRuleConfig(
                 "زنده", "در حال برگزاری", "در جریان", "زمان سپری شده"
             ),
             statusFinishedKeywords = listOf(
-                "final", "finished", "ended", "ft", "full time", "پایان یافته", "تمام شده", "نتیجه نهایی"
+                "final", "finished", "ended", "ft", "full time", "game over", "event finished", "match finished",
+                "پایان یافته", "تمام شده", "نتیجه نهایی", "به پایان رسید", "پایان یافت", "پایان بازی"
             ),
             oddsMarketKeywords = listOf(
                 "odds", "moneyline", "spread", "handicap", "total", "over", "under", "winner",

@@ -27,12 +27,13 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.PrimaryScrollableTabRow
+import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,14 +43,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.matchmonitor.app.ui.components.EmptyStateCard
 import com.matchmonitor.app.ui.components.KeyValueRow
+import com.matchmonitor.app.ui.components.MatchScoreboardRow
 import com.matchmonitor.app.ui.components.OptionOddsHistoryDialog
 import com.matchmonitor.app.ui.components.PairedMarketTableCard
 import com.matchmonitor.app.ui.components.PersianConsentDialog
@@ -254,9 +258,11 @@ fun MatchDetailScreen(
                             )
                         }
 
-                        Text(
-                            text = "${match.homeTeamName}  ${match.homeScore ?: "نامشخص"} - ${match.awayScore ?: "نامشخص"}  ${match.awayTeamName}",
-                            style = MaterialTheme.typography.titleMedium.merge(TabularNumberStyle).copy(fontWeight = FontWeight.Bold)
+                        MatchScoreboardRow(
+                            homeTeamName = match.homeTeamName,
+                            awayTeamName = match.awayTeamName,
+                            homeScore = match.homeScore,
+                            awayScore = match.awayScore
                         )
 
                         Row(
@@ -390,14 +396,22 @@ fun MatchDetailScreen(
             }
 
             item {
-                // Quarter Segment Tabs
+                // Quarter Segment Tabs — all 5 tabs visible at once (کلی، Q1..Q4)
                 val selectedIndex = segments.indexOf(uiState.selectedSegment).coerceAtLeast(0)
-                PrimaryScrollableTabRow(selectedTabIndex = selectedIndex, edgePadding = 0.dp) {
+                PrimaryTabRow(selectedTabIndex = selectedIndex) {
                     segments.forEach { seg ->
+                        val shortLabel = when (seg) {
+                            QuarterSegment.OVERALL -> "کلی"
+                            QuarterSegment.Q1 -> "Q1"
+                            QuarterSegment.Q2 -> "Q2"
+                            QuarterSegment.Q3 -> "Q3"
+                            QuarterSegment.Q4 -> "Q4"
+                            QuarterSegment.UNKNOWN -> "نامشخص"
+                        }
                         Tab(
                             selected = uiState.selectedSegment == seg,
                             onClick = { onSelectSegment(seg) },
-                            text = { Text(seg.toPersianLabel()) }
+                            text = { Text(shortLabel, maxLines = 1) }
                         )
                     }
                 }
@@ -446,7 +460,7 @@ fun MatchDetailScreen(
                             KeyValueRow(
                                 "نتیجه کوارتر:",
                                 if (activeQuarterSummary?.homeQuarterScore != null || activeQuarterSummary?.awayQuarterScore != null) {
-                                    "${activeQuarterSummary.homeQuarterScore ?: "نامشخص"} - ${activeQuarterSummary.awayQuarterScore ?: "نامشخص"}"
+                                    "میزبان ${activeQuarterSummary.homeQuarterScore ?: "؟"}  |  میهمان ${activeQuarterSummary.awayQuarterScore ?: "؟"}"
                                 } else {
                                     "نامشخص (فقط امتیاز کل روی صفحه دیده شده)"
                                 },
@@ -549,7 +563,7 @@ fun MatchDetailScreen(
                                 style = MaterialTheme.typography.bodyLarge.merge(TabularNumberStyle).copy(fontWeight = FontWeight.Medium)
                             )
                             Text(
-                                text = "ساعت بازی: ${SystemStatusHelper.formatClockMinuteSecond(ev.matchMinute, ev.matchSecond)} | نتیجه: ${ev.homeScoreAfter ?: "؟"}-${ev.awayScoreAfter ?: "؟"} | مشاهده: ${SystemStatusHelper.formatLocalTimeMs(ev.observedWallMs)}",
+                                text = "ساعت بازی: ${SystemStatusHelper.formatClockMinuteSecond(ev.matchMinute, ev.matchSecond)} | نتیجه: ${SystemStatusHelper.formatScorePair(ev.homeScoreAfter, ev.awayScoreAfter)} | مشاهده: ${SystemStatusHelper.formatLocalTimeMs(ev.observedWallMs)}",
                                 style = MaterialTheme.typography.bodyMedium.merge(TabularNumberStyle),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -645,65 +659,74 @@ private fun QuarterScoreboardStrip(
     val summaryByQuarter = remember(quarterSummaries) { quarterSummaries.associateBy { it.quarter } }
     val quarters = listOf(QuarterSegment.Q1, QuarterSegment.Q2, QuarterSegment.Q3, QuarterSegment.Q4)
 
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        quarters.forEach { q ->
-            val summary = summaryByQuarter[q]
-            val isLiveCurrent = matchStatus == MatchStatus.IN_PROGRESS && currentQuarter == q
-            val isSelected = selectedSegment == q
-            val scoreText = if (summary?.homeQuarterScore != null && summary.awayQuarterScore != null) {
-                "${summary.homeQuarterScore} - ${summary.awayQuarterScore}"
-            } else {
-                "—"
-            }
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            quarters.forEach { q ->
+                val summary = summaryByQuarter[q]
+                val isClosed = summary?.endedWallMs != null
+                val isLiveCurrent = !isClosed && matchStatus == MatchStatus.IN_PROGRESS && currentQuarter == q
+                val isSelected = selectedSegment == q
+                val scoreText = if (summary?.homeQuarterScore != null && summary.awayQuarterScore != null) {
+                    SystemStatusHelper.formatScorePair(summary.homeQuarterScore, summary.awayQuarterScore)
+                } else {
+                    "—"
+                }
 
-            Surface(
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable { onQuarterClick(q) },
-                shape = RoundedCornerShape(10.dp),
-                color = when {
-                    isSelected -> MaterialTheme.colorScheme.primaryContainer
-                    isLiveCurrent -> MatchMonitorColors.WarningAmberBg.copy(alpha = 0.65f)
-                    else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
-                },
-                border = BorderStroke(
-                    width = if (isSelected || isLiveCurrent) 1.5.dp else 1.dp,
+                Surface(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { onQuarterClick(q) },
+                    shape = RoundedCornerShape(10.dp),
                     color = when {
-                        isSelected -> MatchMonitorColors.Primary
-                        isLiveCurrent -> MatchMonitorColors.WarningAmberText.copy(alpha = 0.5f)
-                        else -> MaterialTheme.colorScheme.outlineVariant
-                    }
-                )
-            ) {
-                Column(
-                    modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                        isSelected -> MaterialTheme.colorScheme.primaryContainer
+                        isLiveCurrent -> MatchMonitorColors.WarningAmberBg.copy(alpha = 0.65f)
+                        else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+                    },
+                    border = BorderStroke(
+                        width = if (isSelected || isLiveCurrent) 1.5.dp else 1.dp,
+                        color = when {
+                            isSelected -> MatchMonitorColors.Primary
+                            isLiveCurrent -> MatchMonitorColors.WarningAmberText.copy(alpha = 0.5f)
+                            else -> MaterialTheme.colorScheme.outlineVariant
+                        }
+                    )
                 ) {
-                    Text(
-                        text = q.toPersianLabel(),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1
-                    )
-                    Text(
-                        text = scoreText,
-                        style = MaterialTheme.typography.bodyMedium.merge(TabularNumberStyle).copy(
-                            fontWeight = FontWeight.Bold
-                        ),
-                        color = if (isSelected) MatchMonitorColors.Primary else MaterialTheme.colorScheme.onSurface,
-                        textAlign = TextAlign.Center
-                    )
-                    if (isLiveCurrent) {
+                    Column(
+                        modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
                         Text(
-                            text = "جاری",
+                            text = q.toPersianLabel(),
                             style = MaterialTheme.typography.labelSmall,
-                            color = MatchMonitorColors.WarningAmberText
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1
                         )
+                        Text(
+                            text = scoreText,
+                            style = MaterialTheme.typography.bodyMedium.merge(TabularNumberStyle).copy(
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = if (isSelected) MatchMonitorColors.Primary else MaterialTheme.colorScheme.onSurface,
+                            textAlign = TextAlign.Center
+                        )
+                        if (isLiveCurrent) {
+                            Text(
+                                text = "جاری",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MatchMonitorColors.WarningAmberText
+                            )
+                        } else if (isClosed) {
+                            Text(
+                                text = "بسته‌شده",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MatchMonitorColors.SuccessGreenText
+                            )
+                        }
                     }
                 }
             }

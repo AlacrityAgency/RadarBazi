@@ -698,6 +698,76 @@ class XbetLiveEnglishDumpTest {
         assertTrue("Foreign odds must not bleed into Atlanta match", odds.isEmpty())
     }
 
+    @Test
+    fun englishLateQ4ClosedMarketsKeepsExactPrimaryClockAndIgnoresEmbeddedRecommendations() = runBlocking {
+        val repo = InMemoryRepo()
+        val tracker = SequentialMatchTracker(
+            parser = parser,
+            matchRepository = repo,
+            clockProvider = object : ClockProvider {
+                override fun now() = TimeSnapshot(1_766_210_000_000L, "2026-12-22T09:40:00.000Z", 1L)
+            },
+            stateController = NoopStateController()
+        )
+
+        val frame1 = makeSnapshot(
+            listOf(
+                UiNodeSnapshot(text = "Basketball. NBA 2K26. Cyber League. №11"),
+                UiNodeSnapshot(text = "Including Overtime"),
+                UiNodeSnapshot(text = "Atlanta Hawks (cyber)"),
+                UiNodeSnapshot(text = "\u206699 : 94\u2069"),
+                UiNodeSnapshot(text = "time elapsed:"),
+                UiNodeSnapshot(text = "46"),
+                UiNodeSnapshot(text = ":"),
+                UiNodeSnapshot(text = "14"),
+                UiNodeSnapshot(text = "Dallas Mavericks (cyber)"),
+                UiNodeSnapshot(text = "Including Overtime, 4th quarter, (\u206638-23, 22-26, 27-15, 12-30\u2069)"),
+                UiNodeSnapshot(text = "All markets")
+            ),
+            wallMs = 1_766_210_001_000L
+        )
+        val r1 = tracker.processSnapshot(frame1)
+        val matchId = r1.matchRecord!!.matchId
+
+        // Markets close after 46:14; English 1xBet renders "No bets available..." + embedded live Q2 card at 19:22
+        val frame2 = makeSnapshot(
+            listOf(
+                UiNodeSnapshot(text = "Basketball. NBA 2K26. Cyber League. №11"),
+                UiNodeSnapshot(text = "Including Overtime"),
+                UiNodeSnapshot(text = "Atlanta Hawks (cyber)"),
+                UiNodeSnapshot(text = "\u2066101 : 94\u2069"),
+                UiNodeSnapshot(text = "time elapsed:"),
+                UiNodeSnapshot(text = "46"),
+                UiNodeSnapshot(text = ":"),
+                UiNodeSnapshot(text = "42"),
+                UiNodeSnapshot(text = "Dallas Mavericks (cyber)"),
+                UiNodeSnapshot(text = "Including Overtime, 4th quarter, (\u206638-23, 22-26, 27-15, 14-30\u2069)"),
+                UiNodeSnapshot(text = "You have no available bets. We have selected other events that might interest you"),
+                UiNodeSnapshot(text = "NBA 2K26. Cyber League. №12"),
+                UiNodeSnapshot(text = "Live"),
+                UiNodeSnapshot(text = "Including Overtime, 2nd quarter, time elapsed: 19:22 (34-33, 31-25)"),
+                UiNodeSnapshot(text = "Team Wins"),
+                UiNodeSnapshot(text = "W1"),
+                UiNodeSnapshot(text = "2.25"),
+                UiNodeSnapshot(text = "W2"),
+                UiNodeSnapshot(text = "1.584")
+            ),
+            wallMs = 1_766_210_025_000L
+        )
+        val r2 = tracker.processSnapshot(frame2)
+        assertEquals(1, r2.recordedScoringEvents)
+        assertEquals(0, r2.recordedOddsChanges)
+
+        val ev = repo.getScoringEvents(matchId).single()
+        assertEquals(TeamSide.HOME, ev.teamSide)
+        assertEquals(2, ev.pointsScored)
+        assertEquals(46, ev.matchMinute)
+        assertEquals(42, ev.matchSecond)
+        assertEquals("46:42", ev.sourceReportedTime)
+        assertEquals(QuarterSegment.Q4, ev.quarter)
+        assertTrue(repo.getOddsHistory(matchId).isEmpty())
+    }
+
     private class NoopStateController : MonitoringStateController {
         override fun observeStatus(): Flow<MonitoringStatusSnapshot> = flowOf(MonitoringStatusSnapshot())
         override fun updateServiceRunning(running: Boolean) {}

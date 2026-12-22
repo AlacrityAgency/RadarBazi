@@ -214,7 +214,7 @@ private fun ScoringEventCard(item: ScoringEventItemUi) {
             KeyValueRow(
                 "اسنپ‌شات نتیجه:",
                 if (ev.homeScoreAfter != null || ev.awayScoreAfter != null) {
-                    "${ev.homeScoreAfter ?: "نامشخص"} - ${ev.awayScoreAfter ?: "نامشخص"}"
+                    "میزبان ${ev.homeScoreAfter ?: "؟"}  |  میهمان ${ev.awayScoreAfter ?: "؟"}"
                 } else {
                     "نامشخص"
                 },

@@ -131,8 +131,9 @@ class MatchMonitorUiTest {
             }
         }
 
-        composeRule.onNodeWithText("شهرداری گرگان  54 - 48  ذوب‌آهن اصفهان").assertIsDisplayed()
-        composeRule.onNodeWithText("شهرداری گرگان  54 - 48  ذوب‌آهن اصفهان").performClick()
+        composeRule.onNodeWithText("شهرداری گرگان").assertIsDisplayed()
+        composeRule.onNodeWithText("ذوب‌آهن اصفهان").assertIsDisplayed()
+        composeRule.onNodeWithText("شهرداری گرگان").performClick()
         assertEquals("m-persian-1", selectedMatchId)
     }
 
@@ -325,14 +326,14 @@ class MatchMonitorUiTest {
             }
         }
 
-        composeRule.onNode(hasScrollToIndexAction()).performScrollToIndex(1)
-        composeRule.onNode(hasText("کلی") and hasClickAction()).performScrollTo().assertIsDisplayed()
-        composeRule.onNode(hasText("کوارتر ۱") and hasClickAction()).performScrollTo().assertIsDisplayed()
-        composeRule.onNode(hasText("کوارتر ۲") and hasClickAction()).performScrollTo().assertIsDisplayed()
-        composeRule.onNode(hasText("کوارتر ۳") and hasClickAction()).performScrollTo().assertIsDisplayed()
-        composeRule.onNode(hasText("کوارتر ۴") and hasClickAction()).performScrollTo().assertIsDisplayed()
+        composeRule.onNode(hasScrollToIndexAction()).performScrollToIndex(2)
+        composeRule.onNode(hasText("کلی") and hasClickAction()).assertIsDisplayed()
+        composeRule.onNode(hasText("Q1") and hasClickAction()).assertIsDisplayed()
+        composeRule.onNode(hasText("Q2") and hasClickAction()).assertIsDisplayed()
+        composeRule.onNode(hasText("Q3") and hasClickAction()).assertIsDisplayed()
+        composeRule.onNode(hasText("Q4") and hasClickAction()).assertIsDisplayed()
 
-        composeRule.onNode(hasText("کوارتر ۲") and hasClickAction()).performScrollTo().performClick()
+        composeRule.onNode(hasText("Q2") and hasClickAction()).performClick()
         assertEquals(QuarterSegment.Q2, selectedSegment)
     }
 }

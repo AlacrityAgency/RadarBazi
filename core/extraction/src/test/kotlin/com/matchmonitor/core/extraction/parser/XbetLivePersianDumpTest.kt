@@ -429,6 +429,192 @@ class XbetLivePersianDumpTest {
         assertTrue(parsed.oddsEntries.isEmpty())
     }
 
+    @Test
+    fun ignoresStandaloneSimilarEventsListPageShownAfterMatchEnds() {
+        val similarEventsPage = makeSnapshot(
+            listOf(
+                UiNodeSnapshot(text = "رویدادهای مشابه"),
+                UiNodeSnapshot(text = "NBA 2K26. Cyber League. №14"),
+                UiNodeSnapshot(text = "زنده"),
+                UiNodeSnapshot(text = "شا مل وقت اضافه, کوارتر 3ام, زمان سپری شده: 26:00 (30-26, 21-33, 0-9)"),
+                UiNodeSnapshot(text = "آتلانتا هاوکس (cyber)"),
+                UiNodeSnapshot(text = "51"),
+                UiNodeSnapshot(text = ":"),
+                UiNodeSnapshot(text = "68"),
+                UiNodeSnapshot(text = "لس‌آنجلس کلیپرز (سایبری)"),
+                UiNodeSnapshot(text = "مجموع"),
+                UiNodeSnapshot(text = "بیشتر از (210.5) است"),
+                UiNodeSnapshot(text = "1.85"),
+                UiNodeSnapshot(text = "کمتر از (210.5) است"),
+                UiNodeSnapshot(text = "1.952"),
+                UiNodeSnapshot(text = "استرالیا. دبلیو ان بی ال"),
+                UiNodeSnapshot(text = "4x10 شا مل وقت اضافه, کوارتر 4ام, زمان سپری شده: 36:38 (30-20, 23-16, 25-8, 7-9)")
+            )
+        )
+        val parsed = parser.parse(similarEventsPage)
+        assertNull(parsed.homeTeamName)
+        assertNull(parsed.awayTeamName)
+        assertNull(parsed.homeScore)
+        assertTrue(parsed.oddsEntries.isEmpty())
+    }
+
+    @Test
+    fun tracksExactLateQ4ClockAndFinishWhenMarketsCloseAndRecommendedCardsAppear() = runBlocking {
+        val repo = InMemoryRepo()
+        val tracker = SequentialMatchTracker(
+            parser = parser,
+            matchRepository = repo,
+            clockProvider = object : ClockProvider {
+                override fun now() = TimeSnapshot(1_766_200_000_000L, "2026-12-22T09:28:00.000Z", 1L)
+            },
+            stateController = NoopStateController()
+        )
+
+        // Frame 1 (46:10): Markets still open on №13 with "2 نیمه" tab visible
+        val openMarkets = makeSnapshot(
+            listOf(
+                UiNodeSnapshot(text = "بسکتبال. NBA 2K26. Cyber League. №13"),
+                UiNodeSnapshot(text = "شا مل وقت اضافه"),
+                UiNodeSnapshot(text = "نیویورک نیکس (سایبری)"),
+                UiNodeSnapshot(text = "\u2066100 : 124\u2069"),
+                UiNodeSnapshot(text = "زمان سپری شده:"),
+                UiNodeSnapshot(text = "46"),
+                UiNodeSnapshot(text = ":"),
+                UiNodeSnapshot(text = "10"),
+                UiNodeSnapshot(text = "بوستون سلتیکس (سایبری)"),
+                UiNodeSnapshot(text = "شا مل وقت اضافه, کوارتر 4ام, (\u206623-35, 32-28, 22-32, 23-29\u2069)"),
+                UiNodeSnapshot(text = "همه بازارها"),
+                UiNodeSnapshot(text = "محبوب ها"),
+                UiNodeSnapshot(text = "مجموع"),
+                UiNodeSnapshot(text = "هندیکپ"),
+                UiNodeSnapshot(text = "شا مل وقت اضافه"),
+                UiNodeSnapshot(text = "کوارتر 4ام"),
+                UiNodeSnapshot(text = "2 نیمه", isSelected = true),
+                UiNodeSnapshot(text = "مجموع"),
+                UiNodeSnapshot(text = "بیشتر از \u200e(230.5)\u200e است"),
+                UiNodeSnapshot(text = "1.28"),
+                UiNodeSnapshot(text = "کمتر از \u200e(230.5)\u200e است"),
+                UiNodeSnapshot(text = "3.275")
+            ),
+            wallMs = 1_766_200_001_000L
+        )
+        val r1 = tracker.processSnapshot(openMarkets)
+        val matchId = r1.matchRecord!!.matchId
+        assertEquals("46:10", r1.matchRecord?.sourceReportedClock)
+        // "2 نیمه" tab must map to OVERALL, never pollute Q1..Q4
+        assertTrue(repo.getOddsHistory(matchId).all { it.quarter == QuarterSegment.OVERALL })
+
+        // Frame 2 (46:29): Exact live POCO X3 Pro dump when Q4 markets close and 1xBet embeds
+        // recommended live cards ("NBA 2K26 №14" at 19:22 + "استرالیا WNBL" at 31:53) below the banner!
+        val closedMarkets4629 = makeSnapshot(
+            listOf(
+                UiNodeSnapshot(text = "بسکتبال. NBA 2K26. Cyber League. №13"),
+                UiNodeSnapshot(text = "شا مل وقت اضافه"),
+                UiNodeSnapshot(text = "نیویورک نیکس (سایبری)"),
+                UiNodeSnapshot(text = "\u2066103 : 124\u2069"),
+                UiNodeSnapshot(text = "زمان سپری شده:"),
+                UiNodeSnapshot(text = "46"),
+                UiNodeSnapshot(text = ":"),
+                UiNodeSnapshot(text = "29"),
+                UiNodeSnapshot(text = "بوستون سلتیکس (سایبری)"),
+                UiNodeSnapshot(text = "شا مل وقت اضافه, کوارتر 4ام, (\u206623-35, 32-28, 22-32, 26-29\u2069)"),
+                UiNodeSnapshot(text = "شما شرط های در دسترسی ندارید. ما رویدادهای دیگری را انتخاب کرده ایم که ممکن است مورد علاقه شما باشند"),
+                UiNodeSnapshot(text = "NBA 2K26. Cyber League. №14"),
+                UiNodeSnapshot(text = "زنده"),
+                UiNodeSnapshot(text = "شا مل وقت اضافه, کوارتر 2ام, زمان سپری شده: 19:22 (\u206630-26\u2069, \u206616-21\u2069)"),
+                UiNodeSnapshot(text = "آتلانتا هاوکس (cyber)"),
+                UiNodeSnapshot(text = "46"),
+                UiNodeSnapshot(text = ":"),
+                UiNodeSnapshot(text = "47"),
+                UiNodeSnapshot(text = "لس‌آنجلس کلیپرز (سایبری)"),
+                UiNodeSnapshot(text = "تیم برنده"),
+                UiNodeSnapshot(text = "برد تیم 1"),
+                UiNodeSnapshot(text = "2.375"),
+                UiNodeSnapshot(text = "برد تیم 2"),
+                UiNodeSnapshot(text = "1.5"),
+                UiNodeSnapshot(text = "استرالیا. دبلیو ان بی ال"),
+                UiNodeSnapshot(text = "4x10 شا مل وقت اضافه, کوارتر 4ام, زمان سپری شده: 31:53 (30-20, 23-16, 25-8, 2-5)")
+            ),
+            wallMs = 1_766_200_020_000L
+        )
+        val r2 = tracker.processSnapshot(closedMarkets4629)
+        assertEquals(matchId, r2.matchRecord?.matchId)
+        assertEquals("46:29", r2.matchRecord?.sourceReportedClock)
+        assertEquals(1, r2.recordedScoringEvents) // Home +3 (100 -> 103)
+        assertEquals(0, r2.recordedOddsChanges)   // Zero foreign odds from №14!
+
+        // Frame 3 (47:47): Away +2 (124 -> 126 -> 128) while markets remain closed
+        val closedMarkets4747 = makeSnapshot(
+            listOf(
+                UiNodeSnapshot(text = "بسکتبال. NBA 2K26. Cyber League. №13"),
+                UiNodeSnapshot(text = "شا مل وقت اضافه"),
+                UiNodeSnapshot(text = "نیویورک نیکس (سایبری)"),
+                UiNodeSnapshot(text = "\u2066103 : 126\u2069"),
+                UiNodeSnapshot(text = "زمان سپری شده:"),
+                UiNodeSnapshot(text = "47"),
+                UiNodeSnapshot(text = ":"),
+                UiNodeSnapshot(text = "47"),
+                UiNodeSnapshot(text = "بوستون سلتیکس (سایبری)"),
+                UiNodeSnapshot(text = "شا مل وقت اضافه, کوارتر 4ام, (\u206623-35, 32-28, 22-32, 26-31\u2069)"),
+                UiNodeSnapshot(text = "شما شرط های در دسترسی ندارید. ما رویدادهای دیگری را انتخاب کرده ایم که ممکن است مورد علاقه شما باشند"),
+                UiNodeSnapshot(text = "NBA 2K26. Cyber League. №14"),
+                UiNodeSnapshot(text = "شا مل وقت اضافه, کوارتر 2ام, زمان سپری شده: 20:53 (\u206630-26\u2069, \u206619-21\u2069)"),
+                UiNodeSnapshot(text = "تیم برنده"),
+                UiNodeSnapshot(text = "برد تیم 1"),
+                UiNodeSnapshot(text = "2.89"),
+                UiNodeSnapshot(text = "برد تیم 2"),
+                UiNodeSnapshot(text = "1.35")
+            ),
+            wallMs = 1_766_200_060_000L
+        )
+        val r3 = tracker.processSnapshot(closedMarkets4747)
+        assertEquals(1, r3.recordedScoringEvents)
+        assertEquals(0, r3.recordedOddsChanges)
+
+        // Frame 4 (47:57): Match finishes -> "به پایان رسید"
+        val finishedMatch = makeSnapshot(
+            listOf(
+                UiNodeSnapshot(text = "بسکتبال. NBA 2K26. Cyber League. №13"),
+                UiNodeSnapshot(text = "شا مل وقت اضافه"),
+                UiNodeSnapshot(text = "نیویورک نیکس (سایبری)"),
+                UiNodeSnapshot(text = "\u2066103 : 126\u2069"),
+                UiNodeSnapshot(text = "زمان سپری شده:"),
+                UiNodeSnapshot(text = "47"),
+                UiNodeSnapshot(text = ":"),
+                UiNodeSnapshot(text = "57"),
+                UiNodeSnapshot(text = "بوستون سلتیکس (سایبری)"),
+                UiNodeSnapshot(text = "به پایان رسید"),
+                UiNodeSnapshot(text = "شما شرط های در دسترسی ندارید. ما رویدادهای دیگری را انتخاب کرده ایم که ممکن است مورد علاقه شما باشند"),
+                UiNodeSnapshot(text = "NBA 2K26. Cyber League. №14"),
+                UiNodeSnapshot(text = "شا مل وقت اضافه, کوارتر 2ام, زمان سپری شده: 21:15 (\u206630-26\u2069, \u206619-23\u2069)")
+            ),
+            wallMs = 1_766_200_075_000L
+        )
+        val r4 = tracker.processSnapshot(finishedMatch)
+        assertEquals(MatchStatus.FINISHED, r4.matchRecord?.status)
+        assertNotNull(r4.matchRecord?.endedWallMs)
+
+        // Verify ALL late-Q4 scoring events preserved exact minute & second (NEVER null / "نامشخص")!
+        val events = repo.getScoringEvents(matchId)
+        assertEquals(2, events.size)
+        assertEquals(46, events[0].matchMinute)
+        assertEquals(29, events[0].matchSecond)
+        assertEquals(3, events[0].pointsScored)
+        assertEquals(QuarterSegment.Q4, events[0].quarter)
+        assertEquals(47, events[1].matchMinute)
+        assertEquals(47, events[1].matchSecond)
+        assertEquals(2, events[1].pointsScored)
+        assertEquals(QuarterSegment.Q4, events[1].quarter)
+
+        // Verify Q1..Q4 scores untouched by №14 (30-26, 16-21) AND Q4 is definitively closed!
+        val quarters = repo.getQuarterSummaries(matchId).associateBy { it.quarter }
+        assertEquals(23 to 35, quarters[QuarterSegment.Q1]?.let { it.homeQuarterScore to it.awayQuarterScore })
+        assertEquals(32 to 28, quarters[QuarterSegment.Q2]?.let { it.homeQuarterScore to it.awayQuarterScore })
+        assertEquals(22 to 32, quarters[QuarterSegment.Q3]?.let { it.homeQuarterScore to it.awayQuarterScore })
+        assertEquals(26 to 31, quarters[QuarterSegment.Q4]?.let { it.homeQuarterScore to it.awayQuarterScore })
+        assertNotNull(quarters[QuarterSegment.Q4]?.endedWallMs)
+    }
+
     private class NoopStateController : MonitoringStateController {
         override fun observeStatus(): Flow<MonitoringStatusSnapshot> = flowOf(MonitoringStatusSnapshot())
         override fun updateServiceRunning(running: Boolean) {}

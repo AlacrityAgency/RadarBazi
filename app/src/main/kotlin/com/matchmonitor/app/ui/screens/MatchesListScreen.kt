@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.matchmonitor.app.ui.components.EmptyStateCard
+import com.matchmonitor.app.ui.components.MatchScoreboardRow
 import com.matchmonitor.app.ui.components.PersianConsentDialog
 import com.matchmonitor.app.ui.components.StatusBadge
 import com.matchmonitor.app.ui.theme.MatchMonitorColors
@@ -343,9 +344,12 @@ private fun MatchListCard(
                 )
             }
 
-            Text(
-                text = "${match.homeTeamName}  ${match.homeScore ?: "؟"} - ${match.awayScore ?: "؟"}  ${match.awayTeamName}",
-                style = MaterialTheme.typography.titleMedium.merge(TabularNumberStyle).copy(fontWeight = FontWeight.Bold)
+            MatchScoreboardRow(
+                homeTeamName = match.homeTeamName,
+                awayTeamName = match.awayTeamName,
+                homeScore = match.homeScore,
+                awayScore = match.awayScore,
+                compact = true
             )
 
             Row(

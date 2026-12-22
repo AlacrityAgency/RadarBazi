@@ -55,8 +55,11 @@ object SystemStatusHelper {
 
     fun formatClockMinuteSecond(minute: Int?, second: Int?): String {
         if (minute == null || second == null) return "نامشخص"
-        return String.format(Locale.US, "%02d:%02d", minute, second)
+        return "\u2066${String.format(Locale.US, "%02d:%02d", minute, second)}\u2069"
     }
+
+    fun formatScorePair(home: Int?, away: Int?, unknownToken: String = "؟"): String =
+        "\u2066${home ?: unknownToken} - ${away ?: unknownToken}\u2069"
 
     fun formatDelta(previous: Double?, current: Double?): String {
         if (previous == null || current == null) return "نامشخص"

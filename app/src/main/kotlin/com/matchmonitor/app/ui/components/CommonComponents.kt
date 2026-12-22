@@ -24,10 +24,15 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.matchmonitor.app.ui.theme.MatchMonitorColors
 import com.matchmonitor.app.ui.theme.TabularNumberStyle
@@ -145,6 +150,81 @@ fun KeyValueRow(
                 MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
             }
         )
+    }
+}
+
+/**
+ * Unambiguous LTR scoreboard row matching 1xBet's exact orientation:
+ * Left = Home (Team 1 / میزبان), Center = Home - Away (LTR), Right = Away (Team 2 / میهمان).
+ * Prevents Unicode Bidi from visually flipping Home/Away across English & Persian team names.
+ */
+@Composable
+fun MatchScoreboardRow(
+    homeTeamName: String,
+    awayTeamName: String,
+    homeScore: Int?,
+    awayScore: Int?,
+    modifier: Modifier = Modifier,
+    compact: Boolean = false
+) {
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        Row(
+            modifier = modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                horizontalAlignment = Alignment.Start
+            ) {
+                Text(
+                    text = "میزبان (تیم ۱)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MatchMonitorColors.Primary
+                )
+                Text(
+                    text = homeTeamName,
+                    style = (if (compact) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleMedium)
+                        .copy(fontWeight = FontWeight.Bold),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Start
+                )
+            }
+
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.primaryContainer
+            ) {
+                Text(
+                    text = "\u2066${homeScore ?: "؟"} - ${awayScore ?: "؟"}\u2069",
+                    style = (if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge)
+                        .merge(TabularNumberStyle)
+                        .copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.padding(horizontal = if (compact) 10.dp else 14.dp, vertical = 6.dp)
+                )
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                horizontalAlignment = Alignment.End
+            ) {
+                Text(
+                    text = "میهمان (تیم ۲)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = awayTeamName,
+                    style = (if (compact) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleMedium)
+                        .copy(fontWeight = FontWeight.Bold),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.End
+                )
+            }
+        }
     }
 }
 

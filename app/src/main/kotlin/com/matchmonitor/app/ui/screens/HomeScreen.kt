@@ -40,6 +40,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.matchmonitor.app.ui.components.KeyValueRow
 import com.matchmonitor.app.ui.components.LiveRamWarningBanner
+import com.matchmonitor.app.ui.components.MatchScoreboardRow
 import com.matchmonitor.app.ui.components.PersianConsentDialog
 import com.matchmonitor.app.ui.components.StatusBadge
 import com.matchmonitor.app.ui.theme.MatchMonitorColors
@@ -336,9 +337,12 @@ fun HomeScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 } else {
-                    Text(
-                        text = "${match.homeTeamName}  ${match.homeScore ?: "نامشخص"} - ${match.awayScore ?: "نامشخص"}  ${match.awayTeamName}",
-                        style = MaterialTheme.typography.titleMedium.merge(TabularNumberStyle)
+                    MatchScoreboardRow(
+                        homeTeamName = match.homeTeamName,
+                        awayTeamName = match.awayTeamName,
+                        homeScore = match.homeScore,
+                        awayScore = match.awayScore,
+                        compact = true
                     )
                     KeyValueRow("وضعیت:", match.status.toPersianLabel())
                     KeyValueRow("کوارتر فعلی:", match.currentQuarter.toPersianLabel())

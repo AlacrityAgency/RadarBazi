@@ -21,6 +21,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -28,8 +29,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.matchmonitor.app.ui.theme.MatchMonitorColors
 import com.matchmonitor.app.ui.theme.TabularNumberStyle
@@ -89,40 +92,46 @@ fun PairedMarketTableCard(
             }
 
             if (table.layout == PairedTableLayout.TWO_COLUMN_PAIRED) {
-                // Summary Bar: side 1 vs side 2 distinct variable count & total odds registrations
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = table.sideOneHeader,
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = "${table.sideOneOptionCount} متغیر | ${table.sideOneTotalRecords} ثبت ضریب",
-                            style = MaterialTheme.typography.labelSmall.merge(TabularNumberStyle),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = table.sideTwoHeader,
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = "${table.sideTwoOptionCount} متغیر | ${table.sideTwoTotalRecords} ثبت ضریب",
-                            style = MaterialTheme.typography.labelSmall.merge(TabularNumberStyle),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                // Summary Bar: side 1 (Left = Home / Team 1) vs side 2 (Right = Away / Team 2), matching 1xBet
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = table.sideOneHeader,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${table.sideOneOptionCount} متغیر | ${table.sideOneTotalRecords} ثبت ضریب",
+                                    style = MaterialTheme.typography.labelSmall.merge(TabularNumberStyle),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = table.sideTwoHeader,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${table.sideTwoOptionCount} متغیر | ${table.sideTwoTotalRecords} ثبت ضریب",
+                                    style = MaterialTheme.typography.labelSmall.merge(TabularNumberStyle),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -239,25 +248,31 @@ private fun PairedMarketRowView(
 ) {
     val sideOne = row.sideOne
     val sideTwo = row.sideTwo
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.Top
-    ) {
-        OptionCell(
-            option = sideOne,
-            modifier = Modifier.weight(1f),
-            onClick = if (sideOne != null && onOptionClick != null) {
-                { onOptionClick(sideOne) }
-            } else null
-        )
-        OptionCell(
-            option = sideTwo,
-            modifier = Modifier.weight(1f),
-            onClick = if (sideTwo != null && onOptionClick != null) {
-                { onOptionClick(sideTwo) }
-            } else null
-        )
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.Top
+        ) {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                OptionCell(
+                    option = sideOne,
+                    modifier = Modifier.weight(1f),
+                    onClick = if (sideOne != null && onOptionClick != null) {
+                        { onOptionClick(sideOne) }
+                    } else null
+                )
+            }
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                OptionCell(
+                    option = sideTwo,
+                    modifier = Modifier.weight(1f),
+                    onClick = if (sideTwo != null && onOptionClick != null) {
+                        { onOptionClick(sideTwo) }
+                    } else null
+                )
+            }
+        }
     }
 }
 
